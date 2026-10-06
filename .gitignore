@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+
+# Never commit runtime config or licences
+telegram_config.json
+*.lic
+Backups/
+*.reg

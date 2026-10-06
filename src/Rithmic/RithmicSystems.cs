@@ -1,0 +1,35 @@
+namespace Rithmic;
+
+public enum RithmicSystems
+{
+	Apex_Europe,
+	Apex_Chicago_Area,
+	Rithmic_Test,
+	Rithmic_Test_Orangeburg,
+	Rithmic_Test_Aggregated_Orangeburg,
+	Rithmic_Test_LAN,
+	Rithmic_Paper_Trading,
+	Rithmic_Paper_Trading_Satellite,
+	Rithmic_Paper_Trading_Europe,
+	Rithmic_Paper_Trading_Chicago_Area,
+	Rithmic_01_US_West,
+	Rithmic_01_US_West_Aggregated,
+	Rithmic_01_US_East,
+	Rithmic_01_US_East_Aggregated,
+	Rithmic_01_Singapore,
+	Rithmic_01_Singapore_Aggregated,
+	Rithmic_01_MDP3_Summary,
+	Rithmic_01_Europe,
+	Rithmic_01_Frankfurt,
+	Rithmic_01_HongKong,
+	Rithmic_01_Europe_Aggregated,
+	Rithmic_01_Colo_75,
+	Rithmic_01_Colo_75_MDP3,
+	Rithmic_01_Chicago,
+	Rithmic_01_Chicago_Area,
+	Rithmic_01_Chicago_Area_Aggregated,
+	Rithmic_01_Aurora_Area,
+	Rithmic_01_Aurora_Area_Aggregated,
+	TheTradingPit_Frankfurt,
+	TopstepTrader_Frankfurt
+}

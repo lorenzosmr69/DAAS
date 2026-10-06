@@ -1,0 +1,217 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <AssemblyName>DAAS</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>True</UseWindowsForms>
+    <TargetFramework>net48</TargetFramework>
+    <Prefer32Bit>True</Prefer32Bit>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <!-- Embedded resources are listed explicitly below; don't also glob them by default. -->
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Lets `dotnet build` resolve the net48 reference assemblies without the Developer Pack installed. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Remove="-" />
+    <None Remove="86fa440c00d941d2a739675784ddfa3c" />
+    <None Remove="a6b69d0f017a4d34d22ab668e8f70c2b" />
+    <None Remove="5b99c93c5b3c4da99342b0bfae744d40" />
+    <None Remove="0e55102ccf384ed220fa768c490ec24c" />
+    <None Remove="c746f73c91084e64b9e00dc9128bda8c" />
+    <None Remove="ece10a7ed67748a97fe12a31ac7e6542" />
+    <None Remove="3871ef1464e84e33fe250d16a1e7e9c4" />
+    <None Remove="8b3a2f50ffd841864fdd13db7f6ca2a1" />
+    <None Remove="15db2ca11eb042b1808facfec397e266" />
+    <None Remove="b44ee021d70e4123904257560fe3bf08" />
+    <None Remove="b1f0f49333274e33475c161943dca9b9" />
+    <None Remove="f52e2133e3994ecc8d4c3c42740081c8" />
+    <None Remove="a976d55cdd7d450d7230f425667d7a8d" />
+    <None Remove="1120fb4d730b4b11e0950f9b89957aea" />
+    <None Remove="30f7cdf106a54156eb6ea36f84466d16" />
+    <None Remove="5ee6a5c8a74945ee98a29e2f4a72101d" />
+    <None Remove="e9723259ee3b471a4c7938ecc805c13f" />
+    <None Remove="b3c020182c5947586736fa02294fe812" />
+    <None Remove="63b3a52efd9f4c165dd7972d0245fb59" />
+    <None Remove="80985028b24c4b98e3c6c70b099a4123" />
+    <None Remove="829bd2de5d4c43b0fac0e60ed0fcdfe9" />
+    <None Remove="609a446c003f42344fa52552c2b803ac" />
+    <None Remove="41d9a767b13d4e54f64bb81e028a1d4d" />
+    <None Remove="ab669dfd0879443a77ae90f55d18a961" />
+    <None Remove="bf3016accf8945f053c26022cbe938a5" />
+    <None Remove="05a2b85ea8394575e38991bdb63655b5" />
+    <None Remove="50791400a80c4d3f3c31397771badc56" />
+    <None Remove="fb32135c5a5c4a1a87e03f1ee21943a7" />
+    <None Remove="185bef71acf34f809587deb7490f4ba5" />
+    <None Remove="71880d44af294a3536609ffd807a2cda" />
+    <None Remove="61ba40787f7a494450248c075b4bbc97" />
+    <None Remove="2ff3befadd034372fb75c4f09adc9fa0" />
+    <None Remove="01d31414e6f1479ffa0fb6d5b1c7e6f6" />
+    <None Remove="eeccd8df98c542d23e183af83b82b348" />
+    <None Remove="f0bc061880154eecd9ad9948c5e9dd7d" />
+    <None Remove="1b24bf653e3a4f927f93b95c45ba5ae1" />
+    <None Remove="6ae7d923de694244b0dc06fbe29b9c71" />
+    <None Remove="9e0426218330421fc35205c717e605dc" />
+    <None Remove="c033503bb10a4ff24fa5decf959dfbf5" />
+    <None Remove="b85e2fabb16a43b841db7597c3a2cce2" />
+    <None Remove="d90ef911d60d40db56be6c0a353405e9" />
+    <None Remove="1448109b78e1486385c1d9bb9badd0c3" />
+    <None Remove="91b21c7aacd74f5845e906eeaedbaf60" />
+    <None Remove="914e5503e61842253247a81539b05d99" />
+    <None Remove="7aef5fd3e22340a8404c7be4aa5d8d46" />
+    <None Remove="e7d2ba3f35d6405b5b45db1634bb907c" />
+    <None Remove="bd8e4db754a54e274ff512765dc9c151" />
+    <None Remove="775742172029417ff02fadf6a039ecfe" />
+    <None Remove="7af385a414754d2f7a137817d477a299" />
+    <None Remove="21f5d0fd459c419956d45b784f99d025" />
+    <None Remove="611741e51e7d4f9780b435da804a2b23" />
+    <None Remove="c658ad9da54e4fb2235d3eea9bca790d" />
+    <None Remove="43853896d5b448e032a26e5aa047d302" />
+    <None Remove="e483b53c39124ffe833b6c6391a8e0d1" />
+    <None Remove="1aa5325ed5314010e76993d9e532943e" />
+    <None Remove="cc92ec0acd3643d8498852ae62be6f94" />
+    <None Remove="15ea1f5a254041d95b4bfed4003280a4" />
+    <None Remove="b51dffc960274ae68424ad0495149681" />
+    <None Remove="011afce9eb11443dee434b44cf33017c" />
+    <None Remove="87b2afad7bfb43ac137fcb9c650528f1" />
+    <None Remove="-" />
+    <None Remove="df3d4f356b4c468a4cf58e011b6b7693" />
+    <None Remove="Hbb1584bcbcHae71dfebda9e3cb1cfb" />
+        <EmbeddedResource Include="DAAS_lang_EN.txt" LogicalName="DAAS.Translations.DAAS_lang_EN.txt" />
+    <EmbeddedResource Include="DAAS_lang_RU.txt" LogicalName="DAAS.Translations.DAAS_lang_RU.txt" />
+    <EmbeddedResource Include="daas_strings.dat" LogicalName="daas_strings.dat" />
+    <EmbeddedResource Include="typemap.dat" LogicalName="typemap.dat" />
+    <EmbeddedResource Include="res_weird_0.bin" LogicalName="  ​           " />
+    <EmbeddedResource Include="86fa440c00d941d2a739675784ddfa3c" LogicalName="86fa440c00d941d2a739675784ddfa3c" />
+    <EmbeddedResource Include="a6b69d0f017a4d34d22ab668e8f70c2b" LogicalName="a6b69d0f017a4d34d22ab668e8f70c2b" />
+    <EmbeddedResource Include="5b99c93c5b3c4da99342b0bfae744d40" LogicalName="5b99c93c5b3c4da99342b0bfae744d40" />
+    <EmbeddedResource Include="0e55102ccf384ed220fa768c490ec24c" LogicalName="0e55102ccf384ed220fa768c490ec24c" />
+    <EmbeddedResource Include="c746f73c91084e64b9e00dc9128bda8c" LogicalName="c746f73c91084e64b9e00dc9128bda8c" />
+    <EmbeddedResource Include="ece10a7ed67748a97fe12a31ac7e6542" LogicalName="ece10a7ed67748a97fe12a31ac7e6542" />
+    <EmbeddedResource Include="3871ef1464e84e33fe250d16a1e7e9c4" LogicalName="3871ef1464e84e33fe250d16a1e7e9c4" />
+    <EmbeddedResource Include="8b3a2f50ffd841864fdd13db7f6ca2a1" LogicalName="8b3a2f50ffd841864fdd13db7f6ca2a1" />
+    <EmbeddedResource Include="15db2ca11eb042b1808facfec397e266" LogicalName="15db2ca11eb042b1808facfec397e266" />
+    <EmbeddedResource Include="b44ee021d70e4123904257560fe3bf08" LogicalName="b44ee021d70e4123904257560fe3bf08" />
+    <EmbeddedResource Include="b1f0f49333274e33475c161943dca9b9" LogicalName="b1f0f49333274e33475c161943dca9b9" />
+    <EmbeddedResource Include="f52e2133e3994ecc8d4c3c42740081c8" LogicalName="f52e2133e3994ecc8d4c3c42740081c8" />
+    <EmbeddedResource Include="a976d55cdd7d450d7230f425667d7a8d" LogicalName="a976d55cdd7d450d7230f425667d7a8d" />
+    <EmbeddedResource Include="1120fb4d730b4b11e0950f9b89957aea" LogicalName="1120fb4d730b4b11e0950f9b89957aea" />
+    <EmbeddedResource Include="30f7cdf106a54156eb6ea36f84466d16" LogicalName="30f7cdf106a54156eb6ea36f84466d16" />
+    <EmbeddedResource Include="5ee6a5c8a74945ee98a29e2f4a72101d" LogicalName="5ee6a5c8a74945ee98a29e2f4a72101d" />
+    <EmbeddedResource Include="e9723259ee3b471a4c7938ecc805c13f" LogicalName="e9723259ee3b471a4c7938ecc805c13f" />
+    <EmbeddedResource Include="b3c020182c5947586736fa02294fe812" LogicalName="b3c020182c5947586736fa02294fe812" />
+    <EmbeddedResource Include="63b3a52efd9f4c165dd7972d0245fb59" LogicalName="63b3a52efd9f4c165dd7972d0245fb59" />
+    <EmbeddedResource Include="80985028b24c4b98e3c6c70b099a4123" LogicalName="80985028b24c4b98e3c6c70b099a4123" />
+    <EmbeddedResource Include="829bd2de5d4c43b0fac0e60ed0fcdfe9" LogicalName="829bd2de5d4c43b0fac0e60ed0fcdfe9" />
+    <EmbeddedResource Include="609a446c003f42344fa52552c2b803ac" LogicalName="609a446c003f42344fa52552c2b803ac" />
+    <EmbeddedResource Include="41d9a767b13d4e54f64bb81e028a1d4d" LogicalName="41d9a767b13d4e54f64bb81e028a1d4d" />
+    <EmbeddedResource Include="ab669dfd0879443a77ae90f55d18a961" LogicalName="ab669dfd0879443a77ae90f55d18a961" />
+    <EmbeddedResource Include="bf3016accf8945f053c26022cbe938a5" LogicalName="bf3016accf8945f053c26022cbe938a5" />
+    <EmbeddedResource Include="05a2b85ea8394575e38991bdb63655b5" LogicalName="05a2b85ea8394575e38991bdb63655b5" />
+    <EmbeddedResource Include="50791400a80c4d3f3c31397771badc56" LogicalName="50791400a80c4d3f3c31397771badc56" />
+    <EmbeddedResource Include="fb32135c5a5c4a1a87e03f1ee21943a7" LogicalName="fb32135c5a5c4a1a87e03f1ee21943a7" />
+    <EmbeddedResource Include="185bef71acf34f809587deb7490f4ba5" LogicalName="185bef71acf34f809587deb7490f4ba5" />
+    <EmbeddedResource Include="71880d44af294a3536609ffd807a2cda" LogicalName="71880d44af294a3536609ffd807a2cda" />
+    <EmbeddedResource Include="61ba40787f7a494450248c075b4bbc97" LogicalName="61ba40787f7a494450248c075b4bbc97" />
+    <EmbeddedResource Include="2ff3befadd034372fb75c4f09adc9fa0" LogicalName="2ff3befadd034372fb75c4f09adc9fa0" />
+    <EmbeddedResource Include="01d31414e6f1479ffa0fb6d5b1c7e6f6" LogicalName="01d31414e6f1479ffa0fb6d5b1c7e6f6" />
+    <EmbeddedResource Include="eeccd8df98c542d23e183af83b82b348" LogicalName="eeccd8df98c542d23e183af83b82b348" />
+    <EmbeddedResource Include="f0bc061880154eecd9ad9948c5e9dd7d" LogicalName="f0bc061880154eecd9ad9948c5e9dd7d" />
+    <EmbeddedResource Include="1b24bf653e3a4f927f93b95c45ba5ae1" LogicalName="1b24bf653e3a4f927f93b95c45ba5ae1" />
+    <EmbeddedResource Include="6ae7d923de694244b0dc06fbe29b9c71" LogicalName="6ae7d923de694244b0dc06fbe29b9c71" />
+    <EmbeddedResource Include="9e0426218330421fc35205c717e605dc" LogicalName="9e0426218330421fc35205c717e605dc" />
+    <EmbeddedResource Include="c033503bb10a4ff24fa5decf959dfbf5" LogicalName="c033503bb10a4ff24fa5decf959dfbf5" />
+    <EmbeddedResource Include="b85e2fabb16a43b841db7597c3a2cce2" LogicalName="b85e2fabb16a43b841db7597c3a2cce2" />
+    <EmbeddedResource Include="d90ef911d60d40db56be6c0a353405e9" LogicalName="d90ef911d60d40db56be6c0a353405e9" />
+    <EmbeddedResource Include="1448109b78e1486385c1d9bb9badd0c3" LogicalName="1448109b78e1486385c1d9bb9badd0c3" />
+    <EmbeddedResource Include="91b21c7aacd74f5845e906eeaedbaf60" LogicalName="91b21c7aacd74f5845e906eeaedbaf60" />
+    <EmbeddedResource Include="914e5503e61842253247a81539b05d99" LogicalName="914e5503e61842253247a81539b05d99" />
+    <EmbeddedResource Include="7aef5fd3e22340a8404c7be4aa5d8d46" LogicalName="7aef5fd3e22340a8404c7be4aa5d8d46" />
+    <EmbeddedResource Include="e7d2ba3f35d6405b5b45db1634bb907c" LogicalName="e7d2ba3f35d6405b5b45db1634bb907c" />
+    <EmbeddedResource Include="bd8e4db754a54e274ff512765dc9c151" LogicalName="bd8e4db754a54e274ff512765dc9c151" />
+    <EmbeddedResource Include="775742172029417ff02fadf6a039ecfe" LogicalName="775742172029417ff02fadf6a039ecfe" />
+    <EmbeddedResource Include="7af385a414754d2f7a137817d477a299" LogicalName="7af385a414754d2f7a137817d477a299" />
+    <EmbeddedResource Include="21f5d0fd459c419956d45b784f99d025" LogicalName="21f5d0fd459c419956d45b784f99d025" />
+    <EmbeddedResource Include="611741e51e7d4f9780b435da804a2b23" LogicalName="611741e51e7d4f9780b435da804a2b23" />
+    <EmbeddedResource Include="c658ad9da54e4fb2235d3eea9bca790d" LogicalName="c658ad9da54e4fb2235d3eea9bca790d" />
+    <EmbeddedResource Include="43853896d5b448e032a26e5aa047d302" LogicalName="43853896d5b448e032a26e5aa047d302" />
+    <EmbeddedResource Include="e483b53c39124ffe833b6c6391a8e0d1" LogicalName="e483b53c39124ffe833b6c6391a8e0d1" />
+    <EmbeddedResource Include="1aa5325ed5314010e76993d9e532943e" LogicalName="1aa5325ed5314010e76993d9e532943e" />
+    <EmbeddedResource Include="cc92ec0acd3643d8498852ae62be6f94" LogicalName="cc92ec0acd3643d8498852ae62be6f94" />
+    <EmbeddedResource Include="15ea1f5a254041d95b4bfed4003280a4" LogicalName="15ea1f5a254041d95b4bfed4003280a4" />
+    <EmbeddedResource Include="b51dffc960274ae68424ad0495149681" LogicalName="b51dffc960274ae68424ad0495149681" />
+    <EmbeddedResource Include="011afce9eb11443dee434b44cf33017c" LogicalName="011afce9eb11443dee434b44cf33017c" />
+    <EmbeddedResource Include="87b2afad7bfb43ac137fcb9c650528f1" LogicalName="87b2afad7bfb43ac137fcb9c650528f1" />
+        <EmbeddedResource Include="res_weird_1.bin" LogicalName="         " />
+    <EmbeddedResource Include="df3d4f356b4c468a4cf58e011b6b7693" LogicalName="df3d4f356b4c468a4cf58e011b6b7693" />
+    <EmbeddedResource Include="Hbb1584bcbcHae71dfebda9e3cb1cfb" LogicalName="Hbb1584bcbcHae71dfebda9e3cb1cfb" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="CSharpAPI">
+      <HintPath>..\lib\CSharpAPI.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Core" />
+    <Reference Include="RestSharp">
+      <HintPath>..\lib\RestSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="WebSocket4Net">
+      <HintPath>..\lib\WebSocket4Net.dll</HintPath>
+    </Reference>
+    <Reference Include="SuperSocket.ClientEngine">
+      <HintPath>..\lib\SuperSocket.ClientEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="Jayrock.Json">
+      <HintPath>..\lib\Jayrock.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="MT4ServerAPI">
+      <HintPath>..\lib\MT4ServerAPI.dll</HintPath>
+    </Reference>
+    <Reference Include="mt5api">
+      <HintPath>..\lib\mt5api.dll</HintPath>
+    </Reference>
+    <Reference Include="H.Socket.IO">
+      <HintPath>..\lib\H.Socket.IO.dll</HintPath>
+    </Reference>
+    <Reference Include="H.WebSockets">
+      <HintPath>..\lib\H.WebSockets.dll</HintPath>
+    </Reference>
+    <Reference Include="rapiplus">
+      <HintPath>..\lib\rapiplus.dll</HintPath>
+    </Reference>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="PennedObjects.RateLimiting">
+      <HintPath>..\lib\PennedObjects.RateLimiting.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Management" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms.DataVisualization" />
+    <PackageReference Include="Websocket.Client" Version="4.6.1" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>..\lib\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Reference Include="Telegram.Bot">
+      <HintPath>..\lib\Telegram.Bot.dll</HintPath>
+    </Reference>
+    <Reference Include="LoginId">
+      <HintPath>..\lib\LoginId.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.AspNet.SignalR.Client">
+      <HintPath>..\lib\Microsoft.AspNet.SignalR.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+</Project>

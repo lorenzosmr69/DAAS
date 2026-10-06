@@ -1,0 +1,16 @@
+namespace APIConnectors;
+
+public enum ordStatus
+{
+	PENDING,
+	OPENED,
+	PARTIALY_FILLED,
+	FILLED,
+	CANCELED,
+	REJECTED,
+	CLOSED,
+	CANCEL_REJECTED,
+	PENDING_CLOSE,
+	MODIFIED,
+	CLOSED_BY_SL
+}

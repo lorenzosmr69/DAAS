@@ -1,0 +1,26 @@
+internal sealed class Class256
+{
+	private int int_0;
+
+	private bool bool_0;
+
+	public int method_0()
+	{
+		return int_0;
+	}
+
+	public void method_1(int int_1)
+	{
+		int_0 = int_1;
+	}
+
+	public bool method_2()
+	{
+		return bool_0;
+	}
+
+	public void method_3(bool bool_1)
+	{
+		bool_0 = bool_1;
+	}
+}
