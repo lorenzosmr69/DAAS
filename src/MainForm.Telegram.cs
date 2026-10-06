@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -30,6 +30,10 @@ public sealed partial class MainForm
 			telegramControl_0?.Stop();
 			telegramControl_0 = null;
 			TelegramConfig cfg = TelegramConfig.Load();
+			lock (telegramAlertLock)
+			{
+				telegramMutedSessionAlerts = new HashSet<string>(cfg.MutedSessionAlerts, StringComparer.OrdinalIgnoreCase);
+			}
 			if (string.IsNullOrWhiteSpace(cfg.BotToken))
 			{
 				return;
@@ -43,6 +47,87 @@ public sealed partial class MainForm
 		catch
 		{
 			// Never let Telegram configuration problems break application startup.
+		}
+	}
+
+	private readonly object telegramAlertLock = new object();
+
+	private HashSet<string> telegramMutedSessionAlerts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	private sealed class SessionAlertState
+	{
+		public bool Up;
+
+		public bool Suppressed;
+
+		public DateTime LastDownAlert = DateTime.MinValue;
+	}
+
+	// "<session>|price" / "<session>|trade" -> last known state of that connection.
+	private readonly Dictionary<string, SessionAlertState> telegramSessionAlerts = new Dictionary<string, SessionAlertState>(StringComparer.OrdinalIgnoreCase);
+
+	// Session names and whether each has a trading connection separate from its price feed
+	// (a feed-only session, e.g. a FIX price feed, has nothing to alert about on the trading side).
+	internal List<Tuple<string, bool>> Telegram_Sessions()
+	{
+		List<Tuple<string, bool>> list = new List<Tuple<string, bool>>();
+		foreach (FXCommonObjects.FXSession s in list_0)
+		{
+			list.Add(Tuple.Create(s.SessionName, s.TradeSession != null && s.TradeSession != s.QuotesSession));
+		}
+		return list;
+	}
+
+	// Called from the connectors' status callbacks (any thread). False when this session's price /
+	// trading alerts are switched off, or when the alert would be noise:
+	//  - a reconnect loop reports DISCONNECTED/BROKEN on every failed attempt -> only the change
+	//    from up to down (and back up) is sent;
+	//  - a connection that drops again within 5 minutes of the last "down" alert (flapping) stays
+	//    quiet, and so does its matching "back up";
+	//  - "connected" at start-up is not news.
+	internal bool Telegram_SessionAlertAllowed(string session, bool trade, FXCommonObjects.ConnectionStatus status)
+	{
+		string key = session + "|" + (trade ? "trade" : "price");
+		bool up = status == FXCommonObjects.ConnectionStatus.CONNECTED;
+		lock (telegramAlertLock)
+		{
+			if (telegramMutedSessionAlerts.Contains(key))
+			{
+				return false;
+			}
+			if (!telegramSessionAlerts.TryGetValue(key, out SessionAlertState st))
+			{
+				st = new SessionAlertState { Up = up };
+				telegramSessionAlerts[key] = st;
+				if (up)
+				{
+					return false;
+				}
+				st.LastDownAlert = DateTime.Now;
+				return true;
+			}
+			if (st.Up == up)
+			{
+				return false;
+			}
+			st.Up = up;
+			if (!up)
+			{
+				if (DateTime.Now - st.LastDownAlert < TimeSpan.FromMinutes(5.0))
+				{
+					st.Suppressed = true;
+					return false;
+				}
+				st.LastDownAlert = DateTime.Now;
+				st.Suppressed = false;
+				return true;
+			}
+			if (st.Suppressed)
+			{
+				st.Suppressed = false;
+				return false;
+			}
+			return true;
 		}
 	}
 

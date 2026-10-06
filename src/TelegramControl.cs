@@ -35,6 +35,9 @@ internal sealed class TelegramConfig
 
 	public List<long> AllowedChatIds = new List<long>();
 
+	// Session connection alerts switched off, as "<session name>|price" or "<session name>|trade".
+	public List<string> MutedSessionAlerts = new List<string>();
+
 	public static string FilePath => System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "telegram_config.json");
 
 	public static TelegramConfig Load()
@@ -56,6 +59,13 @@ internal sealed class TelegramConfig
 					c.AllowedChatIds.Add((long)t);
 				}
 			}
+			if (j["MutedSessionAlerts"] is JArray muted)
+			{
+				foreach (JToken t in muted)
+				{
+					c.MutedSessionAlerts.Add((string)t);
+				}
+			}
 		}
 		catch
 		{
@@ -68,7 +78,8 @@ internal sealed class TelegramConfig
 		JObject j = new JObject(
 			new JProperty("Enabled", Enabled),
 			new JProperty("BotToken", BotToken ?? string.Empty),
-			new JProperty("AllowedChatIds", JArray.FromObject(AllowedChatIds)));
+			new JProperty("AllowedChatIds", JArray.FromObject(AllowedChatIds)),
+			new JProperty("MutedSessionAlerts", JArray.FromObject(MutedSessionAlerts)));
 		System.IO.File.WriteAllText(FilePath, j.ToString(Newtonsoft.Json.Formatting.Indented));
 	}
 }

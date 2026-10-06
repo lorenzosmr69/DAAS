@@ -55,6 +55,9 @@ internal sealed class TelegramSettingsForm : Form
 
 	private readonly Label lblTest = new Label();
 
+	// Session name, its "Price feed" and "Trading" alert checkboxes.
+	private readonly List<Tuple<string, CheckBox, CheckBox>> sessionChecks = new List<Tuple<string, CheckBox, CheckBox>>();
+
 	private CancellationTokenSource detectCts;
 
 	private TelegramControl detectBot;
@@ -138,6 +141,25 @@ internal sealed class TelegramSettingsForm : Form
 		AlertRow(al, 0, "Sessions", Check(chkConnected, "Connected"), Check(chkDisconnected, "Disconnected"), null);
 		AlertRow(al, 1, "Prices", Check(chkFreeze, "Feed freeze"), Check(chkEquity, "Equity control"), null);
 		AlertRow(al, 2, "Orders", Check(chkFill, "Filled"), Check(chkReject, "Rejected"), Check(chkNoResponse, "No response"));
+
+		// Per session: watch its price feed and/or its trading connection.
+		List<Tuple<string, bool>> sessions = main.Telegram_Sessions();
+		if (sessions.Count > 0)
+		{
+			TableLayoutPanel watch = Section(page, "5   Session alerts");
+			Label watchHint = Hint("Untick a connection you don't use, e.g. the trading side of a price-only FIX feed.", 0);
+			watch.Controls.Add(watchHint, 0, 0);
+			watch.SetColumnSpan(watchHint, 3);
+			int row = 1;
+			foreach (Tuple<string, bool> s in sessions)
+			{
+				CheckBox price = Check(new CheckBox(), "Price feed");
+				CheckBox trade = Check(new CheckBox(), s.Item2 ? "Trading" : "Trading (same connection)");
+				trade.Enabled = s.Item2;
+				sessionChecks.Add(Tuple.Create(s.Item1, price, trade));
+				AlertRow(watch, row++, s.Item1, price, trade, null);
+			}
+		}
 
 		// Buttons
 		TableLayoutPanel bottom = new TableLayoutPanel { ColumnCount = 4, RowCount = 2, AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
@@ -233,6 +255,12 @@ internal sealed class TelegramSettingsForm : Form
 		chkFill.Checked = alerts.bool_0;
 		chkReject.Checked = alerts.bool_1;
 		chkNoResponse.Checked = alerts.bool_2;
+		HashSet<string> muted = new HashSet<string>(cfg.MutedSessionAlerts, StringComparer.OrdinalIgnoreCase);
+		foreach (Tuple<string, CheckBox, CheckBox> s in sessionChecks)
+		{
+			s.Item2.Checked = !muted.Contains(s.Item1 + "|price");
+			s.Item3.Checked = s.Item3.Enabled && !muted.Contains(s.Item1 + "|trade");
+		}
 		SetStatus(lblDetect, string.Empty, Muted);
 		SetStatus(lblTest, string.Empty, Muted);
 		if (token.Length > 0)
@@ -529,6 +557,25 @@ internal sealed class TelegramSettingsForm : Form
 				BotToken = token,
 				AllowedChatIds = ids
 			};
+			// Keep mutes for sessions not currently loaded; replace the ones shown here.
+			foreach (string m in TelegramConfig.Load().MutedSessionAlerts)
+			{
+				if (!sessionChecks.Exists((Tuple<string, CheckBox, CheckBox> s) => m.StartsWith(s.Item1 + "|", StringComparison.OrdinalIgnoreCase)))
+				{
+					cfg.MutedSessionAlerts.Add(m);
+				}
+			}
+			foreach (Tuple<string, CheckBox, CheckBox> s in sessionChecks)
+			{
+				if (!s.Item2.Checked)
+				{
+					cfg.MutedSessionAlerts.Add(s.Item1 + "|price");
+				}
+				if (s.Item3.Enabled && !s.Item3.Checked)
+				{
+					cfg.MutedSessionAlerts.Add(s.Item1 + "|trade");
+				}
+			}
 			cfg.Save();
 		}
 		catch (Exception ex)

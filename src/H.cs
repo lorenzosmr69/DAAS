@@ -2233,7 +2233,7 @@ public sealed partial class MainForm : Form
 					if (object_0 == item.TradeSession && item.TradeSession != item.QuotesSession && item.TradeSession != item.QuotesSession)
 					{
 						gclass48_0.method_0(item.SessionName, Class439.smethod_0(-435356804) + connectionStatus_0.ToString().ToLower());
-						if ((gclass32_0.bool_3 && connectionStatus_0 == ConnectionStatus.CONNECTED) || (gclass32_0.bool_4 && (connectionStatus_0 == ConnectionStatus.DISCONNECTED || connectionStatus_0 == ConnectionStatus.BROKEN)))
+						if (((gclass32_0.bool_3 && connectionStatus_0 == ConnectionStatus.CONNECTED) || (gclass32_0.bool_4 && (connectionStatus_0 == ConnectionStatus.DISCONNECTED || connectionStatus_0 == ConnectionStatus.BROKEN))) && Telegram_SessionAlertAllowed(item.SessionName, trade: true, connectionStatus_0))
 						{
 							list_3.Add(new PendingAlert(Class439.smethod_0(-435356792), item.SessionName + Class439.smethod_0(-435356858) + connectionStatus_0.ToString().ToLower()));
 						}
@@ -2242,7 +2242,7 @@ public sealed partial class MainForm : Form
 					continue;
 				}
 				gclass48_0.method_0(item.SessionName, Class439.smethod_0(-435356762) + connectionStatus_0.ToString().ToLower());
-				if ((gclass32_0.bool_3 && connectionStatus_0 == ConnectionStatus.CONNECTED) || (gclass32_0.bool_4 && (connectionStatus_0 == ConnectionStatus.DISCONNECTED || connectionStatus_0 == ConnectionStatus.BROKEN)))
+				if (((gclass32_0.bool_3 && connectionStatus_0 == ConnectionStatus.CONNECTED) || (gclass32_0.bool_4 && (connectionStatus_0 == ConnectionStatus.DISCONNECTED || connectionStatus_0 == ConnectionStatus.BROKEN))) && Telegram_SessionAlertAllowed(item.SessionName, trade: false, connectionStatus_0))
 				{
 					list_3.Add(new PendingAlert(Class439.smethod_0(-435356792), item.SessionName + Class439.smethod_0(-435356771) + connectionStatus_0.ToString().ToLower()));
 				}
