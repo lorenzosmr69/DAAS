@@ -16,6 +16,15 @@ they also work while DAAS is closed.
   daas set STRATEGY SETTING VALUE     change a setting (strategy must be stopped, except
                                       enabled/autorun), saved to the registry like the app
   daas diff A B                       settings that differ between two strategies
+
+Setup:
+  daas types                          strategy types, their session settings and instrument symbols
+  daas symbols SESSION [-f TEXT]      symbols a session offers
+  daas create TYPE NAME [--single]    empty strategy (stopped); then set sessions, add instruments
+  daas add-item NAME SYMBOL... [--set K=V]   add an instrument / pair / ring
+  daas remove-item NAME ITEM
+  daas export NAME [-o FILE]          strategy setup as JSON
+  daas apply FILE [--name N] [--lab]  create a strategy from a setup file
   daas logs NAME [-n 40] [-f]         strategy or session log (chronological)
   daas deals STRATEGY [--days N]      closed orders recorded by DAAS
   daas stats STRATEGY... [--since T]  performance: win rate, PF, expectancy per lot, drawdown
@@ -76,11 +85,17 @@ def call(cmd, timeout=30, **fields):
     """One request/response over the control pipe. Returns the reply's data."""
     req = dict(cmd=cmd, **{k: v for k, v in fields.items() if v is not None})
     deadline = time.time() + 5
+    missing_deadline = time.time() + 1.5
     while True:
         try:
             f = open(PIPE, "r+b", buffering=0)
             break
         except FileNotFoundError:
+            # Between two connections DAAS briefly has no listening pipe instance; only a
+            # pipe that stays missing means DAAS is not running.
+            if time.time() < missing_deadline:
+                time.sleep(0.05)
+                continue
             raise NotRunning("DAAS is not running (or is a build without the CLI server)")
         except PermissionError:
             raise NotRunning("access to the DAAS pipe was denied - run as the Windows user running DAAS")
@@ -260,6 +275,176 @@ def cmd_status(args):
 def cmd_sessions(args):
     s = call("sessions")
     out(args, s, sessions_text(s))
+
+
+def cmd_types(args):
+    types = call("types")
+    rows = []
+    for t in types:
+        if not t["available"]:
+            rows.append([t["type"], "not implemented in DAAS", "", ""])
+            continue
+        items = ("%s: %s" % (t["items"], " + ".join(t["item_symbols"])) if t["items_supported"]
+                 else ("%s (app only)" % t["items"] if t["items"] else "-"))
+        rows.append([t["type"], ", ".join(t["sessions"]), items, "--single" if t["single_session_option"] else ""])
+    out(args, types, table(rows, ["Type", "Session settings", "Instruments", "Option"]))
+
+
+def cmd_create(args):
+    name = lab_cfg()["prefix"] + args.name if args.lab and not is_lab(args.name) else args.name
+    r = call("create", type=args.type, name=name, single=args.single or None)
+    if r.get("lab"):
+        lab.journal_add(daas_home(), "new", r["label"], parent=None, changes={}, note="created from scratch as " + r["type"])
+    out(args, r, r["message"] + "\nSession settings: " + ", ".join(r["sessions"]))
+
+
+def cmd_symbols(args):
+    r = call("symbols", session=args.session, filter=args.filter, limit=args.limit)
+    if args.json:
+        print(json.dumps(r, indent=2))
+        return
+    parts = []
+    for side in ("quote", "trade"):
+        # (DAAS's per-symbol "enabled" flag is false even for streaming symbols - not shown.)
+        rows = [[s["name"], s["digits"], s["bid"] or "", s["ask"] or "", "%g" % s["min_size"] if s["min_size"] else "",
+                 "%g" % s["max_size"] if s["max_size"] else ""] for s in r[side]]
+        if rows or side == "quote":
+            parts.append(paint("== %s %s symbols (%d) ==" % (r["session"], "price" if side == "quote" else "trading", len(rows)), "36"))
+            parts.append(table(rows, ["Symbol", "Digits", "Bid", "Ask", "Min lots", "Max lots"]) if rows else "(none)")
+    print("\n".join(parts))
+
+
+def cmd_add_item(args):
+    r = call("add-item", strategy=args.strategy, symbols=args.symbols, label=args.label)
+    lines = [r["message"] + " (" + ", ".join("%s=%s" % kv_ for kv_ in zip(r["symbols"], args.symbols)) + ")"]
+    lines += ["  lots capped: " + c for c in r["capped"]]
+    lines += [paint("  warning: " + w, "33") for w in r["warnings"]]
+    for a in args.assign:
+        if "=" not in a:
+            die("expected SETTING=VALUE, got %r" % a)
+        k, v = a.split("=", 1)
+        s = call("set", strategy=r["strategy"], setting=k.strip(), value=v.strip(), item=str(r["item"]))
+        lines.append("  %s" % s["message"])
+    out(args, r, "\n".join(lines))
+
+
+def cmd_remove_item(args):
+    s = call("show", strategy=args.strategy)
+    confirm(args, "Remove item '%s' from '%s'?" % (args.item, s["label"]))
+    r = call("remove-item", strategy=s["label"], item=args.item)
+    out(args, r, r["message"])
+
+
+# Settings never written into setup files: identity, generated, or set by 'create'.
+SETUP_SKIP = {"label", "autorun", "comment", "comment1", "comment2"}
+
+
+# Same pattern DAAS uses for the lab lot cap (MainForm.Lab.cs LabLotSetting).
+LOT_SETTING = re.compile(r"^(Lots?\d*|TradingLot|InitialLot|maxRandomLot|MaxLotSizeTotal)$", re.I)
+
+
+def _lab_value(key, value, max_lots, notes):
+    """Lot sizes above the lab cap are lowered to it (as 'clone' does), with a note."""
+    try:
+        if LOT_SETTING.match(key) and float(value) > max_lots:
+            notes.append("%s %s -> %g (lab cap)" % (key, value, max_lots))
+            return "%g" % max_lots
+    except ValueError:
+        pass
+    return value
+
+
+def _setup_value(s):
+    raw = s.get("raw")
+    if isinstance(raw, bool):
+        return "on" if raw else "off"
+    if raw is None:
+        return None
+    return str(raw)
+
+
+def export_spec(name):
+    d = call("settings", strategy=name)
+    show = call("show", strategy=d["strategy"])
+    spec = {"type": show["type"], "name": d["strategy"], "settings": {}, "items": []}
+    for s in d["settings"]:
+        v = _setup_value(s)
+        if v is not None and s["member"].lower() not in SETUP_SKIP:
+            spec["settings"][s["member"]] = v
+    types = {t["type"]: t for t in call("types")}
+    symbol_members = types.get(show["type"], {}).get("item_symbols") or []
+    for i, _ in enumerate(d.get("items") or []):
+        it = call("settings", strategy=d["strategy"], item=str(i + 1))
+        values = {s["member"]: _setup_value(s) for s in it["settings"]}
+        item = {"symbols": [values.get(m) or "" for m in symbol_members], "settings": {}}
+        for s in it["settings"]:
+            v = _setup_value(s)
+            if v is not None and s["member"] not in symbol_members and s["member"].lower() not in SETUP_SKIP:
+                item["settings"][s["member"]] = v
+        spec["items"].append(item)
+    return spec
+
+
+def cmd_export(args):
+    spec = export_spec(args.strategy)
+    text = json.dumps(spec, indent=2, ensure_ascii=False)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        print("Wrote %s (%d settings, %d instrument(s))" % (args.output, len(spec["settings"]), len(spec["items"])))
+    else:
+        print(text)
+
+
+def cmd_apply(args):
+    with open(args.file, encoding="utf-8") as f:
+        spec = json.load(f)
+    name = args.name or spec.get("name")
+    if not name:
+        die("the setup has no name; pass --name")
+    if args.lab and not is_lab(name):
+        name = lab_cfg()["prefix"] + name
+    r = call("create", type=spec["type"], name=name, single=bool(spec.get("single")) or None)
+    label = r["label"]
+    report, errors, notes = [r["message"].split(".")[0]], [], []
+    cap = lab_cfg()["max_lots"] if r.get("lab") else None
+    settings = {k: (_lab_value(k, str(v), cap, notes) if cap else v) for k, v in (spec.get("settings") or {}).items()}
+    # Sessions first: they decide which symbols exist for the instruments.
+    ordered = sorted(settings.items(), key=lambda kv_: 0 if "Session" in kv_[0] else 1)
+    changed = 0
+    for k, v in ordered:
+        try:
+            if call("set", strategy=label, setting=k, value=str(v)).get("changed"):
+                changed += 1
+        except CommandFailed as e:
+            errors.append("%s=%s: %s" % (k, v, e))
+    report.append("%d strategy setting(s) applied" % changed)
+    for n, item in enumerate(spec.get("items") or [], 1):
+        try:
+            a = call("add-item", strategy=label, symbols=item["symbols"], label=item.get("label"))
+        except CommandFailed as e:
+            errors.append("item %d %s: %s" % (n, "/".join(item["symbols"]), e))
+            continue
+        report += ["warning: " + w for w in a["warnings"]]
+        c = 0
+        for k, v in (item.get("settings") or {}).items():
+            if cap:
+                v = _lab_value(k, str(v), cap, notes)
+            try:
+                if call("set", strategy=label, setting=k, value=str(v), item=str(a["item"])).get("changed"):
+                    c += 1
+            except CommandFailed as e:
+                errors.append("item %d %s=%s: %s" % (n, k, v, e))
+        report.append("item %d %s: %d setting(s)" % (a["item"], a["name"], c))
+    if r.get("lab"):
+        lab.journal_add(daas_home(), "new", label, parent=None, changes={},
+                        note="setup from %s" % os.path.basename(args.file))
+    report += ["lab: " + n for n in notes]
+    report += [paint("error: " + e, "31") for e in errors]
+    report.append("'%s' is stopped. Review: daas settings \"%s\"; start: daas start \"%s\"" % (label, label, label))
+    out(args, dict(strategy=label, errors=errors), "\n".join(report))
+    if errors:
+        sys.exit(1)
 
 
 def cmd_connect(args):
@@ -979,6 +1164,34 @@ def main():
 
     sp = add("watch", cmd_watch, "live status")
     sp.add_argument("--interval", "-n", type=float, default=5, help="seconds (default 5)")
+
+    add("types", cmd_types, "strategy types: session settings, instrument symbols")
+    sp = add("create", cmd_create, "create an empty strategy of a type (stopped)")
+    sp.add_argument("type")
+    sp.add_argument("name")
+    sp.add_argument("--single", action="store_true", help="single-session variant (Lock, Statistical, Triangular)")
+    sp.add_argument("--lab", action="store_true", help="create as a lab strategy (lab_ prefix, lab limits)")
+    sp = add("symbols", cmd_symbols, "symbols a session offers (with prices)")
+    sp.add_argument("session")
+    sp.add_argument("--filter", "-f", help="only names containing this text")
+    sp.add_argument("--limit", "-n", type=int, default=0, help="at most N per side")
+    sp = add("add-item", cmd_add_item, "add an instrument / pair / ring: daas add-item NAME SYMBOL... [K=V ...]")
+    sp.add_argument("strategy")
+    sp.add_argument("symbols", nargs="+", help="symbol(s), as many as the type needs (see: daas types)")
+    sp.add_argument("--label", help="pair / ring label")
+    sp.add_argument("--set", dest="assign", action="append", default=[], metavar="K=V",
+                    help="setting for the new item (repeatable)")
+    sp = add("remove-item", cmd_remove_item, "remove an instrument (strategy stopped and flat)")
+    sp.add_argument("strategy")
+    sp.add_argument("item", help="item number or name")
+    sp.add_argument("--yes", "-y", action="store_true")
+    sp = add("export", cmd_export, "write a strategy's setup (type, sessions, settings, instruments) as JSON")
+    sp.add_argument("strategy")
+    sp.add_argument("--output", "-o", help="file (default: print)")
+    sp = add("apply", cmd_apply, "create a strategy from a setup JSON file (stopped)")
+    sp.add_argument("file")
+    sp.add_argument("--name", help="strategy name (default: the file's name field)")
+    sp.add_argument("--lab", action="store_true", help="create as a lab strategy")
 
     sp = add("exit", cmd_exit, "close DAAS normally (saves everything; confirms)")
     sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")

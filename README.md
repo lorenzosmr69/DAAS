@@ -37,7 +37,9 @@ and the rest of the original runtime files next to it).
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
+| `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
+| `skills/daas-setup/` | Claude Code skill for building strategy setups |
 | `lib/` | Third-party assemblies the app compiles against |
 | `tools/` | Post-build resource injector (dnlib) and the extracted WinForms resources |
 
@@ -68,6 +70,23 @@ daas watch                          live status
 `--json` on every command. `logs` and `deals` read the files in the DAAS folder and also work
 while DAAS is closed (`DAAS_HOME` overrides the folder). Exit codes: 0 ok, 1 command failed,
 2 DAAS not reachable.
+
+### Strategy setup
+
+```
+daas types                              built-in types: session settings, instrument symbols
+daas symbols SESSION [-f TEXT]          symbols a session streams (others get no prices)
+daas create TYPE NAME [--single] [--lab]    empty, stopped strategy (no parameter dialog)
+daas add-item NAME SYMBOL... [--set K=V]    instrument / hedge pair / triangular ring
+daas remove-item NAME ITEM
+daas export NAME -o setup.json          type + sessions + settings + instruments as JSON
+daas apply setup.json [--name N] [--lab]    build a strategy from such a file
+```
+
+`create` and `add-item` do what the app's *Add strategy* menu and parameter dialogs do (new
+instance, session wiring, mapping lists, unique order comments for hedge pairs) and save at once.
+MultiHedge pairs can only be edited in the app; `ProfitTrailing` is not implemented in DAAS.
+`skills/daas-setup/SKILL.md` is the Claude Code skill that turns a description into a setup.
 
 ### Strategy lab (automated improvement loop)
 

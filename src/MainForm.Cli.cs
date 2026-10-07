@@ -79,6 +79,12 @@ public sealed partial class MainForm
 			return Cli_Ok(cliLab.ToJson());
 		case "flush":
 			return Cli_Flush((string)req["strategy"]);
+		case "types":
+			return Cli_Types();
+		case "create":
+			return Cli_Create(req);
+		case "symbols":
+			return Cli_Symbols((string)req["session"], (string)req["filter"], (int?)req["limit"] ?? 0);
 		case "exit":
 			// Normal shutdown (saves settings, stops strategies, writes closed orders) without the
 			// "are you sure" box; after this reply has been sent.
@@ -102,6 +108,8 @@ public sealed partial class MainForm
 		case "set":
 		case "clone":
 		case "delete":
+		case "add-item":
+		case "remove-item":
 			break;
 		default:
 			return LocalControl.Error("unknown command '" + cmd + "'");
@@ -125,6 +133,10 @@ public sealed partial class MainForm
 		}
 		case "clone":
 			return Cli_Clone(s, req, cliLab);
+		case "add-item":
+			return Cli_AddItem(s, req);
+		case "remove-item":
+			return Cli_RemoveItem(s, req);
 		case "delete":
 			return Cli_Delete(s, cliLab);
 		case "start":
@@ -628,6 +640,11 @@ public sealed partial class MainForm
 		if (!ok)
 		{
 			return LocalControl.Error(st.Member.Name + ": " + Cli_Plain(result));
+		}
+		string member = st.Member.Name;
+		if (scope == "s" && (member.IndexOf("Session", StringComparison.Ordinal) >= 0 || member.IndexOf("Mapping", StringComparison.OrdinalIgnoreCase) >= 0 || member.Equals("suffix", StringComparison.OrdinalIgnoreCase)))
+		{
+			Setup_Wire(s);
 		}
 		JObject data = new JObject();
 		data["strategy"] = s.label;

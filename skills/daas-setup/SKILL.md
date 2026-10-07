@@ -1,0 +1,112 @@
+---
+name: daas-setup
+description: Create or change DAAS strategy setups from a plain-language description - pick the built-in strategy type, sessions, instruments and settings, write a reviewable setup file, create the strategy (as a lab strategy unless told otherwise), verify it and explain every choice. Use when asked to set up / configure / build / create a DAAS strategy, add or remove instruments, or copy / export / import a setup.
+---
+
+# DAAS strategy setup
+
+DAAS has a fixed set of built-in strategy **types** (`daas types`). A **setup** is a configured
+instance of one: its sessions (price feed / trading accounts), its instruments (symbols, pairs or
+rings) and its settings. You build setups with the `daas` CLI (PowerShell, on PATH). You do **not**
+write new trading logic - if a request needs logic no type has, say so plainly.
+
+## Rules
+
+1. **Lab by default.** Create with `--lab` (name gets `lab_`; DAAS enforces lot cap, allowed
+   sessions, variant count). Create an ordinary (non-lab) strategy only when the user explicitly
+   asks for one - its lots are then not capped, so confirm sizes with them.
+2. **Never touch existing strategies** (settings, instruments, start/stop, delete) unless the user
+   explicitly asks; then show what will change and get a yes first.
+3. **Created strategies are stopped.** Start a lab strategy only if asked; start a non-lab one only
+   after the user confirms the final review.
+4. **Verify, don't guess.** Symbols must exist in the sessions (`daas symbols`); setting names,
+   units and defaults come from `daas settings`, not memory. Prices are in **points**: with
+   Digits 2, a 1.0 price move is 100 points.
+5. Prefer an existing working strategy as the template (`daas export`) over a blank one.
+
+## Strategy types
+
+Session roles: a **Fast** session is the leading price feed (it only provides prices); **Slow** /
+numbered sessions are trading accounts. A strategy only gets prices for symbols in its sessions'
+symbol lists; mapping/suffix settings translate names between brokers.
+
+| Type | What it is | Sessions | Instrument symbols |
+|---|---|---|---|
+| OneLeg | Latency arbitrage: trades at one broker when its price lags the fast feed by more than `DiffToOpen` | Fast, Slow | `Name` |
+| OneLegRC | OneLeg variant (`OneLegMartingale` code: adds recovery sizing - read its settings) | Fast, Slow | `Name` |
+| Lock, LockCL, LockCL2, LockCL3 | Lock arbitrage: opposite positions at two accounts against a fast feed; `--single` = one account; variants differ in closing logic | Fast, Slow1, Slow2 | `Name` |
+| CryptoLock | Lock arbitrage with a different symbol name per leg | Fast, Slow1, Slow2 | `Name1`, `Name2` |
+| Hedge, HybridHedge, HybridHedgeCL | Two-account hedge arbitrage on pairs, with a fast feed | FXSession1, FXSession2, Fast | `SymbolNameOn1`, `SymbolNameOn2`, `FastSymbolName` |
+| Statistical | Statistical arbitrage between two instruments; `--single` = one account | Slow1, Slow2 | `Name1`, `Name2` |
+| Triangular | Triangular arbitrage over three symbols per ring; new rings start disabled | Slow1-3 (`--single`: one) | `Symbol1`-`Symbol3` |
+| LPooling, BrightDuo, BrightTrio | Multi-account variants with a fast feed + 2 (Trio: 3) trading sessions | Fast, Slow1-2(3) | `Name` |
+| MultiHedge | Hedge across many session combinations | - | app only (CLI can't add its pairs) |
+
+Descriptions of OneLegRC, the Lock variants, LPooling and BrightDuo/Trio are inferred from their
+code structure: read `daas settings` of a fresh instance and say what you could confirm.
+`ProfitTrailing` exists only as a name - it is not implemented.
+
+## Known pitfalls (verified)
+
+- **A session only streams the symbols in its own symbol list** - e.g. `Pepper` currently lists
+  only `US30`. `daas symbols <session>` shows the list; a symbol that is missing must be added to
+  that session in the app (session settings) - the CLI can't, and the strategy would silently get
+  no prices. `add-item` warns about this; treat the warning as a blocker unless a mapping/suffix
+  explains it.
+- **New instruments default to 0.01 lots**, below many brokers' minimum (US30 at Pepperstone:
+  0.1). Always set the lot size explicitly; for the MT5 account check minimum and step with
+  `mt5 quote <symbol>` (Min lot / Step columns), since DAAS often reports no min/max.
+- **Triangular rings start disabled** - set the ring's enabled setting on with `--item N`.
+- A Hedge pair needs its sessions set **before** the pair is added, so the symbols can be checked.
+
+## Workflow
+
+1. **Understand** what the user wants (market, symbols, feed vs broker, size, risk). Ask only
+   what you cannot resolve from the tools.
+2. **Inventory**
+   - `daas types`, `daas sessions` (which are connected; balances)
+   - `daas symbols <session> -f <text>` for every session involved - exact symbol names, digits,
+     min/max order size, live prices
+   - `daas status`; for a similar existing strategy: `daas export <it>` as a starting point
+3. **Write the setup file** `<DAAS folder>\Setups\<name>.json` (`daas ping` shows the folder):
+   ```json
+   {
+     "type": "OneLeg",
+     "name": "us30_feed_pepper",
+     "single": false,
+     "settings": { "FastSessionName": "FEED", "SlowSessionName": "Pepper" },
+     "items": [
+       { "symbols": ["US30"], "settings": { "Lots": "0.1", "DiffToOpen": "1.5", "StopLoss": "2000", "TakeProfit": "2000" } }
+     ]
+   }
+   ```
+   Only list settings you deliberately set; everything else keeps the type's defaults (or the
+   template's, when you started from an export). `symbols` follow the type's order (table above).
+   Values are text as `daas set` takes them: numbers, `on`/`off`, times `08:30`, enum names.
+4. **Review with the user** before creating anything non-lab: a short table of each choice and
+   why (type, sessions, symbols, size, entry/exit, risk limits), plus what you left at default.
+5. **Create**: `daas apply <file> --lab` (or without `--lab` when asked). Read every warning and
+   error it prints: unknown symbol, refused setting, lab cap. Fix the file and re-apply under a
+   new name, or fix in place with `daas set` / `daas add-item` / `daas remove-item` (strategy stopped).
+6. **Verify**: `daas settings <name>` and `daas settings <name> --item N`; `daas diff <template> <name>`
+   when you used a template; `daas show <name>`.
+7. **Start** only as allowed by the rules: `daas start <name>`; then `daas status` (health ok?
+   connected?) and `daas logs <name> -n 30` after a minute.
+8. **Report**: what was created (name, type, sessions, instruments, key settings), anything
+   unverified, how to start it, and that `/daas-lab` can tune it from here (it becomes the base
+   for `lab_control`).
+
+## Step-by-step commands (instead of a file)
+
+```
+daas create TYPE NAME [--single] [--lab]
+daas set NAME FastSessionName FEED            (session settings first)
+daas add-item NAME SYMBOL... [--label L] [--set Lots=0.1 --set DiffToOpen=1.5]
+daas set NAME SETTING VALUE --item N          (per-instrument settings)
+daas remove-item NAME ITEM
+daas export NAME -o file.json                 daas apply file.json [--name N] [--lab]
+```
+
+`daas create`/`add-item`/`remove-item`/`apply` work only on stopped strategies; `remove-item`
+also needs the strategy flat. Deleting is lab-only (`daas lab retire` / `daas delete`); ordinary
+strategies are deleted in the app.
