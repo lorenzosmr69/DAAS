@@ -440,7 +440,8 @@ def cmd_exit(args):
     confirm(args, "Close DAAS (%d running strategy(ies), %d open order(s) - hidden SL/TP stop being managed)?"
             % (st["running"], orders))
     r = call("exit")
-    out(args, r, r["message"] + ". Running strategies resume when it is started again.")
+    out(args, r, r["message"] + ". After starting it again, sessions without 'connect on startup' and "
+                               "strategies without auto-start need 'daas connect' / 'daas start'.")
 
 
 def resolve_label(name):
