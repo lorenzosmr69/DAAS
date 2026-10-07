@@ -1903,8 +1903,14 @@ public sealed partial class MainForm : Form
 				fXSession.tradeConnectionType = SessionType.RITHMIC;
 				fXSession.TradeSession = fXSession.QuotesSession;
 			}
+			if (fXSession.quoteConnectionType == SessionType.TRADELOCKER)
+			{
+				fXSession.QuotesSession = new TradeLockerConnector();
+				fXSession.tradeConnectionType = SessionType.TRADELOCKER;
+				fXSession.TradeSession = fXSession.QuotesSession;
+			}
 			(fXSession.QuotesSession as GInterface0).LoadFromRegistry(string_3 + Class439.smethod_0(-435357221) + fXSession.SessionName + Class439.smethod_0(-435357272));
-			if (fXSession.quoteConnectionType != SessionType.MT4 && fXSession.quoteConnectionType != SessionType.MT5 && fXSession.quoteConnectionType != SessionType.BJF_FEED && fXSession.quoteConnectionType != SessionType.RITHMIC)
+			if (fXSession.quoteConnectionType != SessionType.MT4 && fXSession.quoteConnectionType != SessionType.MT5 && fXSession.quoteConnectionType != SessionType.BJF_FEED && fXSession.quoteConnectionType != SessionType.RITHMIC && fXSession.quoteConnectionType != SessionType.TRADELOCKER)
 			{
 				RegistryKey registryKey3 = currentUser.CreateSubKey(string_3 + Class439.smethod_0(-435357221) + fXSession.SessionName + Class439.smethod_0(-435357293));
 				fXSession.tradeConnectionType = (SessionType)Enum.Parse(typeof(SessionType), registryKey3.GetValue(Class439.smethod_0(-435357299), Class439.smethod_0(-435357577)).ToString());

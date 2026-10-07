@@ -18,7 +18,7 @@ using MT4ConnectorClass;
 using MT5ConnectorClass;
 using Rithmic;
 
-public sealed class GForm43 : Form
+public sealed partial class GForm43 : Form
 {
 	[Serializable]
 	private sealed class Class490
@@ -591,6 +591,7 @@ public sealed class GForm43 : Form
 		{
 			base.Icon = Class492.smethod_10();
 		}
+		TL_Init();
 	}
 
 	public void method_0()
@@ -709,6 +710,10 @@ public sealed class GForm43 : Form
 	private void comboBox_0_SelectedIndexChanged(object sender, EventArgs e)
 	{
 		checkBox_13.Visible = false;
+		if (TL_TypeChanged())
+		{
+			return;
+		}
 		if (comboBox_0.SelectedItem == Class439.smethod_0(-435298436))
 		{
 			toolStripMenuItem_3.Visible = false;
@@ -870,6 +875,7 @@ public sealed class GForm43 : Form
 
 	private void comboBox_1_SelectedIndexChanged(object sender, EventArgs e)
 	{
+		TL_ComboTradeChanged();
 		if (comboBox_1.SelectedItem == Class439.smethod_0(-435357577))
 		{
 			tabPage_1.Parent = tabControl_0;
@@ -1223,6 +1229,7 @@ public sealed class GForm43 : Form
 			(fxsession_0.TradeSession as GInterface0).SymbolsFilePath = comboBox_11.Text;
 			(fxsession_0.TradeSession as GInterface0).SymbolsList.LoadSymbolsListFromScreen(dataGridView_0);
 		}
+		TL_Apply();
 	}
 
 	public void method_3()
@@ -1451,6 +1458,7 @@ public sealed class GForm43 : Form
 			textBox_22.Text = (fxsession_0.TradeSession as Class485).method_8();
 			numericUpDown_4.Value = (fxsession_0.TradeSession as Class485).method_0();
 		}
+		TL_Load();
 	}
 
 	private bool method_4()
@@ -1531,6 +1539,10 @@ public sealed class GForm43 : Form
 		if (comboBox_1.SelectedIndex == -1)
 		{
 			MessageBox.Show(gclass57_0.method_3(Class439.smethod_0(-435298692)));
+			return;
+		}
+		if (!TL_Validate())
+		{
 			return;
 		}
 		if (comboBox_0.Text == Class439.smethod_0(-435357577) && comboBox_2.SelectedIndex == -1)

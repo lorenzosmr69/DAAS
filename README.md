@@ -2,7 +2,7 @@
 
 Rebuilt source of the DAAS arbitrage trading application (.NET Framework 4.8, WinForms):
 Hedge, Triangular, Statistical, OneLeg, Lock, MultiHedge and crypto strategies over
-MT4 / MT5 / Rithmic / FIX / crypto connectors.
+MT4 / MT5 / TradeLocker / Rithmic / FIX / crypto connectors.
 
 Compared with the original 1.71.0 binary this build:
 
@@ -35,6 +35,7 @@ and the rest of the original runtime files next to it).
 | `src/` | Application source and embedded data (`DAAS-cleaned.csproj`) |
 | `src/MainForm.Telegram*.cs`, `src/TelegramControl.cs`, `src/TelegramSettingsForm.cs` | Telegram bot, settings editor, settings window |
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
+| `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
@@ -56,6 +57,25 @@ closed today and over 7 days; open positions with live P/L and the strategy that
 (matched by order comment); closed trades for today / 7 / 30 days with win rate, profit factor,
 per-strategy net and deposits. Server calls run on the bot's thread, never on the UI thread
 (`MainForm.Account.cs`). `daas tg TEXT` previews any bot answer locally without sending it.
+
+## TradeLocker
+
+Session type **TRADELOCKER** (`src/TradeLocker.cs`, session window tab in `src/GForm43.TradeLocker.cs`)
+connects to TradeLocker's public REST API (`demo` / `live`, or a full `.../backend-api` URL) with the
+login email, password and server; *Test login* lists the accounts and can add the account's
+instruments to the Symbols tab. The password is stored DPAPI-encrypted for the Windows user.
+
+- Prices are polled per symbol within the account's `/trade/config` rate limit (usually 10
+  requests/s for the whole session): tick only the symbols that are traded.
+- Orders are market IOC (a strategy's limit/FOK request is sent as market and logged), with the
+  strategy's hard SL/TP as absolute prices and its order comment as `strategyId` (31 chars).
+  Closing is `DELETE /trade/positions/{id}`; partial closes send the lots.
+- TradeLocker pushes nothing, so fills are confirmed from `/ordersHistory` (falling back to the
+  positions list), typically within about a second, and reported like MT fills: `ExchangeOrderId` =
+  TradeLocker position id. Profit is DAAS's own calculation (100,000 per lot, like MT4/MT5).
+- Balance, equity, margin and open positions are polled every 2 s and appear in *💼 Account* /
+  `daas account|positions`. Broker-side history is not available yet, and positions opened before a
+  DAAS restart are not re-adopted by strategies (as with FIX sessions).
 
 ## Command line
 

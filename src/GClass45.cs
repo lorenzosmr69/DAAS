@@ -52,7 +52,7 @@ public static class GClass45
 		{
 			result = Class439.smethod_0(-435311329);
 		}
-		else if (fxsession_0.quoteConnectionType == SessionType.MT5)
+		else if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 		{
 			result = Class439.smethod_0(-435311329);
 		}

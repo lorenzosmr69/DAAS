@@ -326,7 +326,7 @@ public static class GClass13
 					return true;
 				}
 			}
-			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4)
+			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 			{
 				double_0 = 100000.0;
 				if (@class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || @class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900)))
@@ -342,7 +342,7 @@ public static class GClass13
 			{
 				double_0 = 100000.0;
 			}
-			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5)
+			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5 && fxsession_0.quoteConnectionType != SessionType.TRADELOCKER)
 			{
 				@class.fxorder_0.Profit = 0.0;
 				return false;
@@ -490,7 +490,7 @@ public static class GClass13
 			}
 		}
 		double num = 1.0;
-		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5)
+		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 		{
 			num = 100000.0;
 		}

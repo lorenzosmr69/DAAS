@@ -12,5 +12,6 @@ public enum SessionType
 	ITCH,
 	BJF_FEED,
 	RITHMIC,
-	DXTRADE
+	DXTRADE,
+	TRADELOCKER
 }

@@ -26,6 +26,9 @@ public sealed partial class MainForm
 
 		public MT5API Api;
 
+		// TradeLocker sessions: balance / positions from the connector's own 2-second poll.
+		public TradeLockerConnector Tl;
+
 		public string Currency;
 	}
 
@@ -120,6 +123,7 @@ public sealed partial class MainForm
 				continue;
 			}
 			MT5API api = (conn as GClass31)?.mt5API_0;
+			TradeLockerConnector tl = conn as TradeLockerConnector;
 			double balance = 0.0;
 			try
 			{
@@ -128,7 +132,7 @@ public sealed partial class MainForm
 			catch
 			{
 			}
-			if (api == null && !(balance > 0.0))
+			if (api == null && tl == null && !(balance > 0.0))
 			{
 				continue;
 			}
@@ -139,7 +143,8 @@ public sealed partial class MainForm
 				Platform = Safe(() => FXSession.getTypeApp(separate ? f.tradeConnectionType : f.quoteConnectionType)) ?? "?",
 				Conn = conn,
 				Api = api,
-				Currency = f.AccountCurrency
+				Tl = tl,
+				Currency = string.IsNullOrEmpty(f.AccountCurrency) && tl != null ? tl.AccountCurrency : f.AccountCurrency
 			});
 		}
 		snap.DealsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Deals");
@@ -250,6 +255,28 @@ public sealed partial class MainForm
 		bool connected = Acct_Connected(a);
 		o["connected"] = connected;
 		MT5API api = a.Api;
+		if (a.Tl != null)
+		{
+			TradeLockerConnector tl = a.Tl;
+			o["login"] = tl.AccNumText;
+			o["company"] = tl.AccountName;
+			o["server"] = tl.Server;
+			o["currency"] = string.IsNullOrEmpty(tl.AccountCurrency) ? a.Currency : tl.AccountCurrency;
+			if (!connected)
+			{
+				return o;
+			}
+			List<TradeLockerConnector.TlPositionView> open = tl.PositionsSnapshot();
+			o["balance"] = Acct_Num(tl.GetBalance());
+			o["equity"] = Acct_Num(tl.GetEquity());
+			o["floating"] = Acct_Num(tl.FloatingPnl);
+			o["margin"] = Acct_Num(tl.GetMargin());
+			o["free_margin"] = Acct_Num(tl.GetEquity() - tl.GetMargin());
+			o["margin_level"] = (tl.GetMargin() > 0.0) ? Acct_Num(tl.GetEquity() / tl.GetMargin() * 100.0) : JValue.CreateNull();
+			o["positions"] = open.Count;
+			o["pending"] = 0;
+			return o;
+		}
 		if (api == null)
 		{
 			o["currency"] = a.Currency;
@@ -312,6 +339,35 @@ public sealed partial class MainForm
 	internal static JArray Acct_Positions(AcctSnapshot snap, AcctSource a)
 	{
 		JArray arr = new JArray();
+		if (a.Tl != null && Acct_Connected(a))
+		{
+			DateTime at = DateTime.Now;
+			foreach (TradeLockerConnector.TlPositionView x in a.Tl.PositionsSnapshot())
+			{
+				long.TryParse(x.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticket);
+				JObject o = new JObject();
+				o["session"] = a.Session;
+				o["ticket"] = x.Id;
+				o["symbol"] = x.Symbol;
+				o["side"] = x.Side;
+				o["kind"] = "position";
+				o["lots"] = Acct_Num(x.Lots, 4);
+				o["open_price"] = Acct_Num(x.OpenPrice, 5);
+				o["price"] = (x.Price > 0.0) ? Acct_Num(x.Price, 5) : JValue.CreateNull();
+				o["sl"] = JValue.CreateNull();
+				o["tp"] = JValue.CreateNull();
+				o["profit"] = Acct_Num(x.Profit);
+				o["swap"] = 0.0;
+				o["commission"] = 0.0;
+				o["net"] = Acct_Num(x.Profit);
+				o["open_time"] = (x.OpenTimeLocal > DateTime.MinValue) ? Acct_Time(x.OpenTimeLocal) : string.Empty;
+				o["age_seconds"] = (x.OpenTimeLocal > DateTime.MinValue) ? (long)Math.Max(0.0, (at - x.OpenTimeLocal).TotalSeconds) : 0L;
+				o["comment"] = x.StrategyId;
+				o["strategy"] = snap.Owner(ticket, x.StrategyId ?? string.Empty);
+				arr.Add(o);
+			}
+			return arr;
+		}
 		if (a.Api == null || !Acct_Connected(a))
 		{
 			return arr;
@@ -722,7 +778,7 @@ public sealed partial class MainForm
 		List<string> problems = new List<string>();
 		foreach (AcctSource a in snap.Accounts)
 		{
-			if (a.Api == null)
+			if (a.Api == null && a.Tl == null)
 			{
 				continue;
 			}
@@ -733,7 +789,7 @@ public sealed partial class MainForm
 			}
 			all.AddRange(Acct_Positions(snap, a));
 		}
-		bool manySessions = snap.Accounts.Count(a => a.Api != null) > 1;
+		bool manySessions = snap.Accounts.Count(a => a.Api != null || a.Tl != null) > 1;
 		List<JToken> market = all.Where(p => (string)p["kind"] == "position").ToList();
 		List<JToken> pending = all.Where(p => (string)p["kind"] != "position").ToList();
 		double floating = market.Sum(p => (double)p["net"]);
@@ -889,6 +945,17 @@ public sealed partial class MainForm
 		StringBuilder sb = new StringBuilder();
 		foreach (FXSession f in list_0)
 		{
+			if ((f.tradeSession ?? f.quoteSession) is TradeLockerConnector tl)
+			{
+				if (!tl.IsConnected)
+				{
+					sb.AppendLine("💼 " + Esc(f.SessionName) + ": ⚠️ not connected");
+					continue;
+				}
+				double pl = tl.FloatingPnl;
+				sb.AppendLine("💼 " + Esc(f.SessionName) + ": balance <b>" + tl.GetBalance().ToString("#,##0.00", CultureInfo.InvariantCulture) + "</b> · equity " + tl.GetEquity().ToString("#,##0.00", CultureInfo.InvariantCulture) + (pl != 0.0 ? " · " + Dot(pl) + " " + pl.ToString("+#,##0.00;-#,##0.00", CultureInfo.InvariantCulture) : string.Empty));
+				continue;
+			}
 			MT5API api = ((f.tradeSession ?? f.quoteSession) as GClass31)?.mt5API_0;
 			if (api == null)
 			{
