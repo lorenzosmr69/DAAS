@@ -17,6 +17,12 @@ they also work while DAAS is closed.
                                       enabled/autorun), saved to the registry like the app
   daas diff A B                       settings that differ between two strategies
 
+Broker account (from DAAS's own MT5 connection):
+  daas account                        balance, equity, margin, floating P/L, profit today / 7 days
+  daas positions                      open positions with live P/L and owning strategy
+  daas history [--days N|--since T]   closed trades: net, win rate, PF, per strategy, list
+  daas tg TEXT | --button DATA        preview the Telegram bot's answer (nothing is sent)
+
 Setup:
   daas types                          strategy types, their session settings and instrument symbols
   daas symbols SESSION [-f TEXT]      symbols a session offers
@@ -275,6 +281,108 @@ def cmd_status(args):
 def cmd_sessions(args):
     s = call("sessions")
     out(args, s, sessions_text(s))
+
+
+def age(seconds):
+    s = int(seconds or 0)
+    if s < 60:
+        return "%ds" % s
+    if s < 3600:
+        return "%dm" % (s // 60)
+    if s < 86400:
+        return "%dh %02dm" % (s // 3600, s % 3600 // 60)
+    return "%dd %02dh" % (s // 86400, s % 86400 // 3600)
+
+
+def cmd_account(args):
+    accounts = call("account", timeout=60, session=args.session)
+    blocks = []
+    for a in accounts:
+        title = "%s  %s%s%s" % (a["session"], a["platform"], " #%s" % a["login"] if a.get("login") else "",
+                                "  " + a["company"] if a.get("company") else "")
+        rows = [("Connected", "yes" if a["connected"] else paint("NO", "31"))]
+        if a.get("balance") is not None:
+            rows.append(("Balance", "%s %s" % (money(a["balance"]), a.get("currency") or "")))
+            if a.get("credit"):
+                rows.append(("Credit", money(a["credit"])))
+            rows.append(("Equity", money(a.get("equity"))))
+        if a.get("floating") is not None:
+            rows.append(("Floating P/L", "%s  (%d positions%s)" % (pl(a["floating"]), a["positions"],
+                                                                 ", %d pending" % a["pending"] if a["pending"] else "")))
+            lvl = "" if a.get("margin_level") is None else "   level %s%%" % "{:,.0f}".format(a["margin_level"])
+            rows.append(("Margin", "%s   free %s%s" % (money(a["margin"]), money(a["free_margin"]), lvl)))
+        if a.get("leverage"):
+            rows.append(("Leverage", "1:%d" % a["leverage"]))
+        if a.get("today"):
+            rows.append(("Closed today", "%s  (%d trades)" % (pl(a["today"]["net"]), a["today"]["trades"])))
+            rows.append(("Last 7 days", "%s  (%d trades)" % (pl(a["last_7_days"]["net"]), a["last_7_days"]["trades"])))
+        if a.get("history_error"):
+            rows.append(("History", a["history_error"]))
+        blocks.append(title + "\n" + kv(rows))
+    out(args, accounts, "\n\n".join(blocks))
+
+
+def cmd_positions(args):
+    ps = call("positions", timeout=60, session=args.session)
+    rows = []
+    for p in ps:
+        rows.append([p["ticket"], p["symbol"], p["side"], p["lots"], p["open_price"], p["price"] or "",
+                     p["sl"] or "", p["tp"] or "", pl(p["net"]), age(p["age_seconds"]), p["strategy"] or "",
+                     p["session"]])
+    if not rows:
+        text = "No open positions."
+    else:
+        text = table(rows, ["Ticket", "Symbol", "Side", "Lots", "Open", "Now", "SL", "TP", "P/L", "Age", "Strategy",
+                            "Session"]) + "\n\nFloating P/L: %s" % pl(sum(p["net"] for p in ps if p["kind"] == "position"))
+    out(args, ps, text)
+
+
+def cmd_history(args):
+    fields = dict(session=args.session)
+    if args.since:
+        fields["from"] = lab.parse_since(args.since).strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        fields["days"] = args.days or 1
+    hs = call("history", timeout=120, **fields)
+    blocks = []
+    for h in hs:
+        if h.get("error"):
+            blocks.append("%s: %s" % (h["session"], h["error"]))
+            continue
+        s = h["summary"]
+        head = "%s  %s -> %s" % (h["session"], h["from"], h["to"])
+        summary = kv([("Net", "%s %s" % (pl(s["net"]), h.get("currency") or "")),
+                      ("Trades", "%d  (won %d, lost %d, win rate %s%%)" % (s["trades"], s["wins"], s["losses"],
+                                                                         s["win_rate"] if s["win_rate"] is not None else "-")),
+                      ("Gross", "%s / %s   PF %s" % (money(s["gross_profit"]), money(s["gross_loss"]),
+                                                    s["profit_factor"] if s["profit_factor"] is not None else "-")),
+                      ("Best / worst", "%s / %s" % (money(s["best"]), money(s["worst"]))),
+                      ("Swap+comm", money(s["costs"])), ("Lots", s["lots"])])
+        parts = [head, summary]
+        if s["by_strategy"]:
+            parts.append(table([[b["strategy"], b["trades"], pl(b["net"])] for b in s["by_strategy"]],
+                               ["Strategy", "Trades", "Net"]))
+        trades = h["trades"] if args.limit == 0 else h["trades"][:args.limit]
+        if trades:
+            parts.append(table([[t["close_time"], t["ticket"], t["symbol"], t["side"], t["lots"], t["open_price"],
+                                 t["close_price"], pl(t["net"]), age(t["duration_seconds"]), t["strategy"] or ""]
+                                for t in reversed(trades)],
+                               ["Closed", "Ticket", "Symbol", "Side", "Lots", "Open", "Close", "Net", "Held", "Strategy"]))
+        if h["deposits_withdrawals"]:
+            parts.append(table([[c["time"], c["type"], money(c["amount"]), c["comment"] or ""]
+                                for c in h["deposits_withdrawals"]], ["Time", "Type", "Amount", "Comment"]))
+        blocks.append("\n\n".join(parts))
+    out(args, hs, "\n\n".join(blocks))
+
+
+def cmd_tg(args):
+    v = call("tg", timeout=120, text=" ".join(args.text) if args.text else None, button=args.button)
+    text = re.sub(r"<[^>]+>", "", (v["text"] or "").replace("\r\n", "\n")).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    if v.get("toast"):
+        text = "[toast] %s\n\n%s" % (v["toast"], text)
+    if v["buttons"]:
+        text += "\n\n" + "\n".join("  ".join("[%s]" % b for b in row) for row in v["buttons"])
+    out(args, v, text)
 
 
 def cmd_types(args):
@@ -1161,6 +1269,20 @@ def main():
     g.add_argument("--days", type=int, metavar="N", help="last N days incl. today")
     g.add_argument("--all", action="store_true", help="everything recorded")
     sp.add_argument("--limit", "-n", type=int, default=30, help="show the last N (0 = all, default 30)")
+
+    sp = add("account", cmd_account, "broker account: balance, equity, margin, profit today / 7 days", ["acc"])
+    sp.add_argument("--session", "-s", help="only this session")
+    sp = add("positions", cmd_positions, "open positions at the broker, live P/L", ["pos"])
+    sp.add_argument("--session", "-s", help="only this session")
+    sp = add("history", cmd_history, "closed trades at the broker (default: today)", ["hist"])
+    sp.add_argument("--session", "-s", help="only this session")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--days", type=int, metavar="N", help="last N days incl. today")
+    g.add_argument("--since", metavar="T", help="from T: YYYY-MM-DD[ HH:MM] or 90m, 6h, 2d, 1w")
+    sp.add_argument("--limit", "-n", type=int, default=30, help="list the last N trades (0 = all, default 30)")
+    sp = add("tg", cmd_tg, "preview what the Telegram bot answers (nothing is sent)")
+    sp.add_argument("text", nargs="*", help="message, e.g. /account")
+    sp.add_argument("--button", "-b", help="button data instead of a message, e.g. ps or hy:7")
 
     sp = add("watch", cmd_watch, "live status")
     sp.add_argument("--interval", "-n", type=float, default=5, help="seconds (default 5)")

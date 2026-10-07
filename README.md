@@ -34,6 +34,7 @@ and the rest of the original runtime files next to it).
 |------|------|
 | `src/` | Application source and embedded data (`DAAS-cleaned.csproj`) |
 | `src/MainForm.Telegram*.cs`, `src/TelegramControl.cs`, `src/TelegramSettingsForm.cs` | Telegram bot, settings editor, settings window |
+| `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
@@ -48,6 +49,13 @@ and the rest of the original runtime files next to it).
 Configured from the app (*Telegram → Telegram settings…*) and stored in `telegram_config.json`
 next to `DAAS.exe` — that file holds the bot token and is deliberately **not** in this repository.
 Only the Telegram user IDs listed there can control DAAS; everyone else is just told their ID.
+
+*💼 Account* (or `/account`, `/positions`, `/history [days]`) shows the broker account from
+DAAS's own MT5 connection: balance, equity, floating P/L, margin and level, leverage, profit
+closed today and over 7 days; open positions with live P/L and the strategy that owns each one
+(matched by order comment); closed trades for today / 7 / 30 days with win rate, profit factor,
+per-strategy net and deposits. Server calls run on the bot's thread, never on the UI thread
+(`MainForm.Account.cs`). `daas tg TEXT` previews any bot answer locally without sending it.
 
 ## Command line
 
@@ -65,6 +73,8 @@ daas set NAME SETTING VALUE         same rules/side effects as the Telegram edit
 daas logs NAME [-n 40] [-f]         strategy or session log, chronological (FIX credentials masked)
 daas deals NAME [--days N|--all]    closed orders recorded by DAAS
 daas watch                          live status
+daas account | positions            broker account / open positions (DAAS's MT5 connection)
+daas history [--days N|--since T]   closed trades at the broker, summary per strategy
 ```
 
 `--json` on every command. `logs` and `deals` read the files in the DAAS folder and also work

@@ -157,8 +157,8 @@ public sealed partial class MainForm
 	{
 		return new JObject(
 			new JProperty("keyboard", new JArray(
-				new JArray(new JObject(new JProperty("text", MenuDashboard)), new JObject(new JProperty("text", MenuSettings))),
-				new JArray(new JObject(new JProperty("text", MenuStopAll)), new JObject(new JProperty("text", MenuHelp))))),
+				new JArray(new JObject(new JProperty("text", MenuDashboard)), new JObject(new JProperty("text", MenuAccount))),
+				new JArray(new JObject(new JProperty("text", MenuSettings)), new JObject(new JProperty("text", MenuStopAll)), new JObject(new JProperty("text", MenuHelp))))),
 			new JProperty("resize_keyboard", true),
 			new JProperty("is_persistent", true));
 	}
@@ -172,7 +172,7 @@ public sealed partial class MainForm
 		{
 			cmd = cmd.Substring(0, at);
 		}
-		bool isMenu = text == MenuDashboard || text == MenuStopAll || text == MenuHelp || text == MenuSettings;
+		bool isMenu = text == MenuDashboard || text == MenuStopAll || text == MenuHelp || text == MenuSettings || text == MenuAccount;
 		// A value typed while a setting's editor is open goes to that setting.
 		if (!isMenu && !cmd.StartsWith("/") && tgPendingInput.TryGetValue(chatId, out string pending))
 		{
@@ -182,6 +182,20 @@ public sealed partial class MainForm
 		if (text == MenuSettings || cmd == "/settings")
 		{
 			return Tg_SettingsPicker(chatId);
+		}
+		if (text == MenuAccount || cmd == "/account" || cmd == "/balance")
+		{
+			return Acct_TgRoute("ac", null);
+		}
+		if (cmd == "/positions")
+		{
+			return Acct_TgRoute("ps", null);
+		}
+		if (cmd == "/history")
+		{
+			// "/history", "/history 7", "/history 30"
+			string[] words = text.Split(new char[1] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+			return Acct_TgRoute("hy", (words.Length > 1) ? words[1] : "1");
 		}
 		if (text == MenuDashboard || cmd == "/start" || cmd == "/status" || cmd == "/menu")
 		{
@@ -219,6 +233,11 @@ public sealed partial class MainForm
 			TelegramView home = Telegram_HomeView();
 			home.Toast = Telegram_StopAll();
 			return home;
+		}
+		TelegramView account = Acct_TgRoute(action, key);
+		if (account != null)
+		{
+			return account;
 		}
 		GInterface3 s = Telegram_FindByKey(key);
 		if (s == null)
@@ -267,6 +286,7 @@ public sealed partial class MainForm
 	{
 		StringBuilder sb = new StringBuilder();
 		sb.AppendLine("<b>DAAS by @MelodyTrady</b>");
+		sb.Append(Acct_DashboardLine());
 		JArray rows = new JArray();
 		int running = 0;
 		int stopped = 0;
@@ -308,6 +328,7 @@ public sealed partial class MainForm
 		}
 		sb.AppendLine();
 		sb.Append("<i>Updated " + DateTime.Now.ToString("HH:mm:ss") + "</i>");
+		rows.Add(new JArray(Button("💼 Account", "ac"), Button("📈 Positions", "ps")));
 		rows.Add(new JArray(Button("🔄 Refresh", "h"), Button("🛑 Stop all", "sa?")));
 		return new TelegramView(sb.ToString(), Inline(rows), html: true);
 	}
@@ -531,10 +552,14 @@ public sealed partial class MainForm
 	{
 		return "DAAS by @MelodyTrady\n" +
 			"Tap 📊 Dashboard to see and control your strategies with buttons.\n" +
+			"Tap 💼 Account for balance, equity, open positions and closed-trade history.\n" +
 			"Tap ⚙️ Settings to change any strategy or instrument setting.\n\n" +
 			"Text commands:\n" +
 			"/ping — is the app alive\n" +
 			"/status — dashboard\n" +
+			"/account — balance, equity, margin, profit today / 7 days\n" +
+			"/positions — open positions with live P/L\n" +
+			"/history [days] — closed trades (today, or the last N days)\n" +
 			"/run <label> — start a strategy\n" +
 			"/stop <label> — stop a strategy\n" +
 			"/stopall — stop all strategies\n" +

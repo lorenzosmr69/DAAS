@@ -137,6 +137,13 @@ internal sealed class LocalControl
 		}
 		try
 		{
+			string cmd = ((string)request["cmd"] ?? string.Empty).ToLowerInvariant();
+			if (cmd == "account" || cmd == "positions" || cmd == "history" || cmd == "tg")
+			{
+				// These talk to broker servers: only the snapshot runs on the UI thread.
+				Func<JObject> work = (Func<JObject>)f.Invoke(new Func<Func<JObject>>(() => f.Cli_Deferred(request)));
+				return work();
+			}
 			return (JObject)f.Invoke(new Func<JObject>(() => f.Cli_Handle(request)));
 		}
 		catch (Exception ex)

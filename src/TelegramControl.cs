@@ -17,6 +17,11 @@ internal sealed class TelegramView
 
 	public string Toast;
 
+	// Work that talks to a broker server: built on the UI thread, run afterwards on the bot's
+	// thread (TelegramControl.Complete) so a slow server never freezes the app. Its view replaces
+	// this one.
+	public Func<TelegramView> Deferred;
+
 	public TelegramView(string text, JObject markup = null, bool html = false)
 	{
 		Text = text;
@@ -369,13 +374,37 @@ internal sealed class TelegramControl
 		{
 			return new TelegramView("DAAS is still starting up, please retry shortly.") { Toast = "DAAS is starting up" };
 		}
+		TelegramView view;
 		try
 		{
-			return (TelegramView)f.Invoke(action);
+			view = (TelegramView)f.Invoke(action);
 		}
 		catch (Exception ex)
 		{
 			return new TelegramView("Error: " + ex.Message) { Toast = "Error" };
+		}
+		return Complete(view);
+	}
+
+	// Runs a view's Deferred part on the calling (non-UI) thread.
+	internal static TelegramView Complete(TelegramView view)
+	{
+		if (view?.Deferred == null)
+		{
+			return view;
+		}
+		try
+		{
+			TelegramView done = view.Deferred();
+			if (done != null && done.Toast == null)
+			{
+				done.Toast = view.Toast;
+			}
+			return done;
+		}
+		catch (Exception ex)
+		{
+			return new TelegramView("Error: " + (ex.InnerException ?? ex).Message) { Toast = "Error" };
 		}
 	}
 
@@ -383,6 +412,9 @@ internal sealed class TelegramControl
 	{
 		JArray commands = new JArray(
 			new JObject(new JProperty("command", "status"), new JProperty("description", "Dashboard")),
+			new JObject(new JProperty("command", "account"), new JProperty("description", "Balance, equity, profit")),
+			new JObject(new JProperty("command", "positions"), new JProperty("description", "Open positions")),
+			new JObject(new JProperty("command", "history"), new JProperty("description", "Closed trades: today, 7 or 30 days")),
 			new JObject(new JProperty("command", "settings"), new JProperty("description", "Edit strategy settings")),
 			new JObject(new JProperty("command", "stopall"), new JProperty("description", "Stop all strategies")),
 			new JObject(new JProperty("command", "ping"), new JProperty("description", "Is DAAS alive")),
