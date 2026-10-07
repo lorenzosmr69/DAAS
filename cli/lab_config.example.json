@@ -1,0 +1,6 @@
+{
+  "Prefix": "lab_",
+  "MaxStrategies": 6,
+  "MaxLots": 0.1,
+  "Sessions": ["Pepper", "FEED"]
+}

@@ -1039,6 +1039,7 @@ public sealed partial class MainForm : Form
 			Task.Run((Action)method_63);
 			timer_0.Enabled = true;
 			TelegramControlStart();
+			CliServerStart();
 			gForm.Close();
 			if (!bool_0)
 			{
@@ -3104,102 +3105,109 @@ public sealed partial class MainForm : Form
 	{
 		if (dataGridView_1.SelectedRows.Count != 0)
 		{
-			int index = dataGridView_1.SelectedRows[0].Index;
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.OneLeg)
+			object clone = CloneStrategyObject(list_1[dataGridView_1.SelectedRows[0].Index]);
+			if (clone != null)
 			{
-				OneLegStrategy oneLegStrategy = new OneLegStrategy(list_1[index] as OneLegStrategy);
-				oneLegStrategy.arbStrategies = list_1;
-				oneLegStrategy.AssignSessions(list_0);
-				oneLegStrategy.CreateMappingList();
-				list_1.Add(oneLegStrategy);
-				method_42(oneLegStrategy);
+				list_1.Add(clone);
+				method_42(clone);
 			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.OneLegRC)
-			{
-				OneLegRCStrategy oneLegRCStrategy = new OneLegRCStrategy(list_1[index] as OneLegRCStrategy);
-				oneLegRCStrategy.arbStrategies = list_1;
-				oneLegRCStrategy.AssignSessions(list_0);
-				oneLegRCStrategy.CreateMappingList();
-				list_1.Add(oneLegRCStrategy);
-				method_42(oneLegRCStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.Lock || GClass10.smethod_0(list_1[index]).type == StrategyType.LockCL || GClass10.smethod_0(list_1[index]).type == StrategyType.LockCL2 || GClass10.smethod_0(list_1[index]).type == StrategyType.LockCL3)
-			{
-				LockStrategy lockStrategy = new LockStrategy(list_1[index] as LockStrategy);
-				lockStrategy.AssignSessions(list_0);
-				list_1.Add(lockStrategy);
-				method_42(lockStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.CryptoLock)
-			{
-				CryptoLockStrategy cryptoLockStrategy = new CryptoLockStrategy(list_1[index] as CryptoLockStrategy);
-				cryptoLockStrategy.AssignSessions(list_0);
-				list_1.Add(cryptoLockStrategy);
-				method_42(cryptoLockStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.Hedge)
-			{
-				HedgeStrategy hedgeStrategy = new HedgeStrategy(list_1[index] as HedgeStrategy);
-				hedgeStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(hedgeStrategy);
-				method_42(hedgeStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.HybridHedge)
-			{
-				HybridHedgeStrategy hybridHedgeStrategy = new HybridHedgeStrategy(list_1[index] as HybridHedgeStrategy);
-				hybridHedgeStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(hybridHedgeStrategy);
-				method_42(hybridHedgeStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.HybridHedgeCL)
-			{
-				HybridHedgeCLStrategy hybridHedgeCLStrategy = new HybridHedgeCLStrategy(list_1[index] as HybridHedgeCLStrategy);
-				hybridHedgeCLStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(hybridHedgeCLStrategy);
-				method_42(hybridHedgeCLStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.MultiHedge)
-			{
-				MultiHedgeStrategy multiHedgeStrategy = new MultiHedgeStrategy(list_1[index] as MultiHedgeStrategy);
-				multiHedgeStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(multiHedgeStrategy);
-				method_42(multiHedgeStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.Triangular)
-			{
-				TriangularStrategy triangularStrategy = new TriangularStrategy(list_1[index] as TriangularStrategy);
-				triangularStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(triangularStrategy);
-				method_42(triangularStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.Statistical)
-			{
-				StatisticalStrategy statisticalStrategy = new StatisticalStrategy(list_1[index] as StatisticalStrategy);
-				statisticalStrategy.AssignSessionsAndSymbols(list_0);
-				list_1.Add(statisticalStrategy);
-				method_42(statisticalStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.LPooling)
-			{
-				LPoolingStrategy lPoolingStrategy = new LPoolingStrategy(list_1[index] as LPoolingStrategy);
-				lPoolingStrategy.AssignSessions(list_0);
-				list_1.Add(lPoolingStrategy);
-				method_42(lPoolingStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.BrightTrio)
-			{
-				BrightTrioStrategy brightTrioStrategy = new BrightTrioStrategy(list_1[index] as BrightTrioStrategy);
-				brightTrioStrategy.AssignSessions(list_0);
-				list_1.Add(brightTrioStrategy);
-				method_42(brightTrioStrategy);
-			}
-			if (GClass10.smethod_0(list_1[index]).type == StrategyType.BrightDuo)
-			{
-				BrightDuoStrategy brightDuoStrategy = new BrightDuoStrategy(list_1[index] as BrightDuoStrategy);
-				brightDuoStrategy.AssignSessions(list_0);
-				list_1.Add(brightDuoStrategy);
-				method_42(brightDuoStrategy);
-			}
+		}
+	}
+
+	// A stopped copy of a strategy (label + "_cloned"), wired to the current sessions but not yet
+	// added to the list; null for types that cannot be cloned. Shared by the grid's Clone menu and
+	// the command line.
+	internal object CloneStrategyObject(object source)
+	{
+		switch (GClass10.smethod_0(source).type)
+		{
+		case StrategyType.OneLeg:
+		{
+			OneLegStrategy oneLegStrategy = new OneLegStrategy(source as OneLegStrategy);
+			oneLegStrategy.arbStrategies = list_1;
+			oneLegStrategy.AssignSessions(list_0);
+			oneLegStrategy.CreateMappingList();
+			return oneLegStrategy;
+		}
+		case StrategyType.OneLegRC:
+		{
+			OneLegRCStrategy oneLegRCStrategy = new OneLegRCStrategy(source as OneLegRCStrategy);
+			oneLegRCStrategy.arbStrategies = list_1;
+			oneLegRCStrategy.AssignSessions(list_0);
+			oneLegRCStrategy.CreateMappingList();
+			return oneLegRCStrategy;
+		}
+		case StrategyType.Lock:
+		case StrategyType.LockCL:
+		case StrategyType.LockCL2:
+		case StrategyType.LockCL3:
+		{
+			LockStrategy lockStrategy = new LockStrategy(source as LockStrategy);
+			lockStrategy.AssignSessions(list_0);
+			return lockStrategy;
+		}
+		case StrategyType.CryptoLock:
+		{
+			CryptoLockStrategy cryptoLockStrategy = new CryptoLockStrategy(source as CryptoLockStrategy);
+			cryptoLockStrategy.AssignSessions(list_0);
+			return cryptoLockStrategy;
+		}
+		case StrategyType.Hedge:
+		{
+			HedgeStrategy hedgeStrategy = new HedgeStrategy(source as HedgeStrategy);
+			hedgeStrategy.AssignSessionsAndSymbols(list_0);
+			return hedgeStrategy;
+		}
+		case StrategyType.HybridHedge:
+		{
+			HybridHedgeStrategy hybridHedgeStrategy = new HybridHedgeStrategy(source as HybridHedgeStrategy);
+			hybridHedgeStrategy.AssignSessionsAndSymbols(list_0);
+			return hybridHedgeStrategy;
+		}
+		case StrategyType.HybridHedgeCL:
+		{
+			HybridHedgeCLStrategy hybridHedgeCLStrategy = new HybridHedgeCLStrategy(source as HybridHedgeCLStrategy);
+			hybridHedgeCLStrategy.AssignSessionsAndSymbols(list_0);
+			return hybridHedgeCLStrategy;
+		}
+		case StrategyType.MultiHedge:
+		{
+			MultiHedgeStrategy multiHedgeStrategy = new MultiHedgeStrategy(source as MultiHedgeStrategy);
+			multiHedgeStrategy.AssignSessionsAndSymbols(list_0);
+			return multiHedgeStrategy;
+		}
+		case StrategyType.Triangular:
+		{
+			TriangularStrategy triangularStrategy = new TriangularStrategy(source as TriangularStrategy);
+			triangularStrategy.AssignSessionsAndSymbols(list_0);
+			return triangularStrategy;
+		}
+		case StrategyType.Statistical:
+		{
+			StatisticalStrategy statisticalStrategy = new StatisticalStrategy(source as StatisticalStrategy);
+			statisticalStrategy.AssignSessionsAndSymbols(list_0);
+			return statisticalStrategy;
+		}
+		case StrategyType.LPooling:
+		{
+			LPoolingStrategy lPoolingStrategy = new LPoolingStrategy(source as LPoolingStrategy);
+			lPoolingStrategy.AssignSessions(list_0);
+			return lPoolingStrategy;
+		}
+		case StrategyType.BrightTrio:
+		{
+			BrightTrioStrategy brightTrioStrategy = new BrightTrioStrategy(source as BrightTrioStrategy);
+			brightTrioStrategy.AssignSessions(list_0);
+			return brightTrioStrategy;
+		}
+		case StrategyType.BrightDuo:
+		{
+			BrightDuoStrategy brightDuoStrategy = new BrightDuoStrategy(source as BrightDuoStrategy);
+			brightDuoStrategy.AssignSessions(list_0);
+			return brightDuoStrategy;
+		}
+		default:
+			return null;
 		}
 	}
 
@@ -3448,6 +3456,10 @@ public sealed partial class MainForm : Form
 
 	private void H_FormClosing(object sender, FormClosingEventArgs e)
 	{
+		if (cliExitRequested)
+		{
+			return;
+		}
 		if (MessageBox.Show(gclass57_0.method_3(Class439.smethod_0(-435356590)), gclass57_0.method_3(Class439.smethod_0(-435385934)), MessageBoxButtons.YesNo, MessageBoxIcon.Asterisk) == DialogResult.No)
 		{
 			e.Cancel = true;

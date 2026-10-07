@@ -1,0 +1,1066 @@
+#!/usr/bin/env python3
+"""daas - command line for DAAS by @MelodyTrady.
+
+Talks to the running app over its local control pipe (\\\\.\\pipe\\DAAS.control, only the
+Windows user running DAAS can open it). `logs` and `deals` read DAAS's files directly, so
+they also work while DAAS is closed.
+
+  daas status                         strategies, health, PnL, sessions (default)
+  daas show STRATEGY                  one strategy in detail
+  daas start|stop|flatten STRATEGY    control a strategy (stop/flatten confirm if orders are open)
+  daas stopall                        stop every running strategy
+  daas sessions                       broker/feed connections
+  daas connect|disconnect SESSION     like the app's Connect / Disconnect
+  daas exit                           close DAAS normally (saves state; confirms)
+  daas settings STRATEGY [--item X]   list settings (per-instrument with --item)
+  daas set STRATEGY SETTING VALUE     change a setting (strategy must be stopped, except
+                                      enabled/autorun), saved to the registry like the app
+  daas diff A B                       settings that differ between two strategies
+  daas logs NAME [-n 40] [-f]         strategy or session log (chronological)
+  daas deals STRATEGY [--days N]      closed orders recorded by DAAS
+  daas stats STRATEGY... [--since T]  performance: win rate, PF, expectancy per lot, drawdown
+  daas analyze STRATEGY [--since T]   log mechanics: signals, fills, slippage, exit reasons
+  daas watch [-n 5]                   live status
+
+Lab (experiments; enforced limits in lab_config.json next to DAAS.exe):
+  daas lab                            leaderboard: each variant vs its parent, same time window
+  daas lab new BASE NAME K=V ...      clone BASE as lab_NAME with changed settings [--start]
+  daas lab note NAME TEXT             record a hypothesis / conclusion
+  daas lab journal [NAME]             experiment history
+  daas lab retire NAME [--flatten]    stop and delete a variant (keeps its deals/logs)
+  daas lab limits                     the lab limits
+  daas clone SRC NAME / delete NAME   lower-level create / delete (lab strategies only)
+
+STRATEGY = exact name, list number (from `daas status`), or a unique part of the name.
+T = YYYY-MM-DD[ HH:MM] or relative: 90m, 6h, 2d, 1w.
+Every command accepts --json. Exit codes: 0 ok, 1 command failed, 2 DAAS not reachable.
+"""
+import argparse
+import csv
+import glob
+import json
+import os
+import re
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+
+from tabulate import tabulate
+
+import daaslab as lab
+
+PIPE = r"\\.\pipe\DAAS.control"
+DEFAULT_HOME = r"C:\Users\Administrator\Desktop\DAAS-clean"
+ERROR_PIPE_BUSY = 231
+
+COLOR = False
+
+
+class NotRunning(Exception):
+    pass
+
+
+class CommandFailed(Exception):
+    pass
+
+
+def die(msg, code=1):
+    print("daas: " + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+# --------------------------------------------------------------------------- transport
+
+def call(cmd, timeout=30, **fields):
+    """One request/response over the control pipe. Returns the reply's data."""
+    req = dict(cmd=cmd, **{k: v for k, v in fields.items() if v is not None})
+    deadline = time.time() + 5
+    while True:
+        try:
+            f = open(PIPE, "r+b", buffering=0)
+            break
+        except FileNotFoundError:
+            raise NotRunning("DAAS is not running (or is a build without the CLI server)")
+        except PermissionError:
+            raise NotRunning("access to the DAAS pipe was denied - run as the Windows user running DAAS")
+        except OSError as e:
+            if getattr(e, "winerror", None) == ERROR_PIPE_BUSY and time.time() < deadline:
+                time.sleep(0.05)
+                continue
+            raise NotRunning("cannot connect to DAAS: %s" % e)
+
+    reply = {}
+
+    def exchange():
+        try:
+            f.write((json.dumps(req) + "\n").encode("utf-8"))
+            buf = b""
+            while b"\n" not in buf:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                buf += chunk
+            reply["raw"] = buf
+        except OSError as e:
+            reply["err"] = e
+
+    t = threading.Thread(target=exchange, daemon=True)
+    t.start()
+    t.join(timeout)
+    try:
+        f.close()
+    except OSError:
+        pass
+    if t.is_alive():
+        raise NotRunning("DAAS did not answer within %ss (UI busy or a dialog open?)" % timeout)
+    if "err" in reply:
+        raise NotRunning("connection to DAAS failed: %s" % reply["err"])
+    if not reply.get("raw"):
+        raise NotRunning("DAAS closed the connection without a reply")
+    msg = json.loads(reply["raw"].decode("utf-8"))
+    if not msg.get("ok"):
+        raise CommandFailed(msg.get("error") or "unknown error")
+    return msg.get("data")
+
+
+def daas_home():
+    env = os.environ.get("DAAS_HOME")
+    if env:
+        return env
+    try:
+        return call("ping", timeout=5)["base_dir"].rstrip("\\/")
+    except (NotRunning, CommandFailed, KeyError, TypeError):
+        return DEFAULT_HOME
+
+
+# --------------------------------------------------------------------------- formatting
+
+def money(x):
+    return "" if x is None else "{:,.2f}".format(x)
+
+
+def paint(text, code):
+    return "\033[%sm%s\033[0m" % (code, text) if COLOR and text else text
+
+
+def pl(x):
+    if x is None:
+        return ""
+    return paint(money(x), "32" if x > 0 else "31") if x else money(x)
+
+
+HEALTH = {"ok": ("RUNNING", "32"), "warning": ("RUNNING!", "33"), "stopped": ("stopped", "90")}
+
+
+def health(s):
+    label, code = HEALTH.get(s["health"], (s["status"], "0"))
+    return paint(label, code)
+
+
+def conn(status):
+    if status is None:
+        return ""
+    return paint(status.lower(), "32" if status == "CONNECTED" else "31")
+
+
+def table(rows, headers, align=None):
+    return tabulate(rows, headers=headers, tablefmt="simple", disable_numparse=True, colalign=align)
+
+
+def kv(pairs):
+    return tabulate(pairs, tablefmt="plain", disable_numparse=True)
+
+
+def enable_ansi():
+    if os.name != "nt":
+        return True
+    import ctypes
+    k = ctypes.windll.kernel32
+    h = k.GetStdHandle(-11)
+    mode = ctypes.c_uint32()
+    if not k.GetConsoleMode(h, ctypes.byref(mode)):
+        return False
+    return bool(k.SetConsoleMode(h, mode.value | 0x0004))
+
+
+def out(args, data, text):
+    if args.json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        print(text)
+
+
+def confirm(args, question):
+    if args.yes:
+        return
+    if not sys.stdin.isatty():
+        die(question + " - refusing without a terminal; pass --yes")
+    answer = input(question + " Type 'yes' to continue: ").strip().lower()
+    if answer != "yes":
+        die("cancelled", 1)
+
+
+# --------------------------------------------------------------------------- views
+
+def strategies_text(st):
+    rows = []
+    for s in st["strategies"]:
+        conn_txt = "" if s["connected"] is None else ("yes" if s["connected"] else paint("NO", "31"))
+        trading = "on" if s["trading_enabled"] else paint("OFF", "33")
+        rows.append([s.get("index", ""), s["label"], s["type"], health(s), conn_txt, trading,
+                     pl(s["pnl"]), s["orders"], s["errors"] or "", s["route"]])
+    if not rows:
+        return "No strategies configured."
+    t = table(rows, ["#", "Strategy", "Type", "Status", "Conn", "Trading", "PnL", "Orders", "Err", "Route"],
+              ["right", "left", "left", "left", "left", "left", "right", "right", "right", "left"])
+    summary = "%d running, %d stopped, total PnL %s" % (st["running"], st["stopped"], pl(st["total_pnl"]))
+    warn = [s["label"] for s in st["strategies"] if s["health"] == "warning"]
+    if warn:
+        summary += "\n" + paint("WARNING: running but disconnected or trading disabled: " + ", ".join(warn), "33")
+    return t + "\n\n" + summary
+
+
+def sessions_text(sessions):
+    if not sessions:
+        return "No sessions configured."
+    rows = []
+    for s in sessions:
+        rows.append([s["name"], "%s %s" % (s["quote_type"], conn(s["quote"])),
+                     "" if s["trade"] is None else "%s %s" % (s["trade_type"], conn(s["trade"])),
+                     money(s["balance"]) if s["balance"] else "", money(s["equity"]) if s["equity"] else "",
+                     s["last_tick"] or ""])
+    return table(rows, ["Session", "Prices", "Trading", "Balance", "Equity", "Last tick"],
+                 ["left", "left", "left", "right", "right", "left"])
+
+
+def status_text(st):
+    return "\n".join([strategies_text(st), "", sessions_text(st["sessions"]),
+                      "", "DAAS time " + st["time"]])
+
+
+def result_text(r):
+    return "%s.  Now: %s, PnL %s, %d open order(s)." % (r["message"], health(r), pl(r["pnl"]), r["orders"])
+
+
+# --------------------------------------------------------------------------- commands (pipe)
+
+def cmd_ping(args):
+    p = call("ping")
+    out(args, p, kv([("App", p["title"]), ("PID", p["pid"]), ("Started", p["started"]),
+                     ("Folder", p["base_dir"]), ("Strategies", p["strategies"]),
+                     ("Sessions", p["sessions"]), ("Telegram", p["telegram"]), ("DAAS time", p["time"])]))
+
+
+def cmd_status(args):
+    st = call("status")
+    out(args, st, status_text(st))
+
+
+def cmd_sessions(args):
+    s = call("sessions")
+    out(args, s, sessions_text(s))
+
+
+def cmd_connect(args):
+    r = call(args.cmd, session=args.session)
+    out(args, r, r["message"])
+
+
+def cmd_show(args):
+    s = call("show", strategy=args.strategy)
+    pairs = [("Strategy", s["label"]), ("Type", s["type"]), ("Status", health(s) + "  (" + s["status"] + ")"),
+             ("Connected", "unknown" if s["connected"] is None else ("yes" if s["connected"] else paint("NO", "31"))),
+             ("Trading enabled", "yes" if s["trading_enabled"] else paint("NO", "33")),
+             ("Auto-start", "yes" if s["autorun"] else "no"),
+             ("Route", s["route"]), ("PnL", pl(s["pnl"])), ("Open orders", s["orders"]),
+             ("Errors", s["errors"])]
+    if s.get("equity"):
+        pairs.append(("Equity", s["equity"]))
+    if s.get("equity_pct"):
+        pairs.append(("Equity %", s["equity_pct"]))
+    if s.get("items"):
+        pairs.append(("Instruments", ", ".join("%d=%s" % (i + 1, n) for i, n in enumerate(s["items"]))))
+    out(args, s, kv(pairs))
+
+
+def cmd_start(args):
+    r = call("start", strategy=args.strategy)
+    if r.get("lab") and "already" not in r["message"]:
+        lab.journal_add(daas_home(), "start", r["label"])
+    out(args, r, result_text(r))
+
+
+def cmd_stop(args):
+    s = call("show", strategy=args.strategy)
+    if s["running"] and s["orders"] > 0:
+        confirm(args, "'%s' has %d open order(s); stopping leaves them unmanaged (no hidden SL/TP)."
+                % (s["label"], s["orders"]))
+    r = call("stop", strategy=s["label"])
+    if r.get("lab") and "already" not in r["message"]:
+        lab.journal_add(daas_home(), "stop", r["label"])
+    out(args, r, result_text(r))
+
+
+def cmd_flatten(args):
+    s = call("show", strategy=args.strategy)
+    confirm(args, "Close ALL positions of '%s' now (%d open order(s))?" % (s["label"], s["orders"]))
+    r = call("flatten", strategy=s["label"])
+    out(args, r, result_text(r))
+
+
+def cmd_stopall(args):
+    st = call("status")
+    running = [s for s in st["strategies"] if s["running"]]
+    if not running:
+        out(args, {"message": "Nothing is running", "stopped": []}, "Nothing is running.")
+        return
+    orders = sum(s["orders"] for s in running)
+    confirm(args, "Stop %d running strategy(ies): %s (%d open order(s))?"
+            % (len(running), ", ".join(s["label"] for s in running), orders))
+    r = call("stopall")
+    out(args, r, r["message"] + ": " + ", ".join(r["stopped"]))
+
+
+def cmd_settings(args):
+    d = call("settings", strategy=args.strategy, item=args.item)
+    rows = []
+    flt = (args.filter or "").lower()
+    for s in d["settings"]:
+        if flt and flt not in (s["member"] + " " + s["name"] + " " + s["section"]).lower():
+            continue
+        choices = " | ".join(s["choices"]) if s.get("choices") else s["type"]
+        rows.append([s["index"], s["section"], s["member"], s["name"], s["value"],
+                     paint("locked", "90") if s["locked"] else "", choices])
+    if args.json:
+        print(json.dumps(d, indent=2, ensure_ascii=False))
+        return
+    head = "Settings of '%s'%s%s" % (d["strategy"], "" if d["scope"] == "strategy" else " / " + d["scope"],
+                                     "  (running: only enabled/autorun can change)" if d["running"] else "")
+    parts = [head, table(rows, ["#", "Section", "Setting", "Name", "Value", "", "Allowed"])]
+    if d.get("items"):
+        parts.append("Per-instrument settings: daas settings \"%s\" --item N   (%s)"
+                     % (d["strategy"], ", ".join("%d=%s" % (i + 1, n) for i, n in enumerate(d["items"]))))
+    print("\n".join(parts))
+
+
+def set_value(strategy, setting, value, item=None):
+    """set, falling back to the instrument when a single-instrument strategy has no such
+    strategy-level setting (e.g. OneLeg's DiffToOpen lives on its instrument)."""
+    try:
+        return call("set", strategy=strategy, setting=setting, value=value, item=item)
+    except CommandFailed as e:
+        if item is not None or "has no setting" not in str(e):
+            raise
+        items = call("show", strategy=strategy).get("items") or []
+        if len(items) == 1:
+            r = call("set", strategy=strategy, setting=setting, value=value, item="1")
+            r["item"] = items[0]
+            return r
+        if items:
+            raise CommandFailed("%s; for a per-instrument setting add --item N (%s)"
+                                % (e, ", ".join("%d=%s" % (i + 1, n) for i, n in enumerate(items))))
+        raise
+
+
+def change_key(r):
+    return r["member"] + ("@" + r["item"] if r.get("item") else "")
+
+
+def cmd_set(args):
+    r = set_value(args.strategy, args.setting, " ".join(args.value), args.item)
+    if args.item:
+        r["item"] = args.item
+    if r.get("changed") and is_lab(r["strategy"]):
+        lab.journal_add(daas_home(), "set", r["strategy"], changes={change_key(r): [r["old"], r["new"]]})
+    out(args, r, "%s: %s" % (r["strategy"], r["message"]))
+
+
+_lab_cfg = None
+
+
+def lab_cfg():
+    global _lab_cfg
+    if _lab_cfg is None:
+        _lab_cfg = call("lab")
+    return _lab_cfg
+
+
+def is_lab(label):
+    return label.lower().startswith(lab_cfg()["prefix"].lower())
+
+
+def cmd_clone(args):
+    r = call("clone", strategy=args.source, name=args.name)
+    lab.journal_add(daas_home(), "new", r["label"], parent=r["parent"], changes={},
+                    capped=r["capped"] or None)
+    out(args, r, r["message"])
+
+
+def cmd_delete(args):
+    s = call("show", strategy=args.strategy)
+    confirm(args, "Delete strategy '%s'?" % s["label"])
+    r = call("delete", strategy=s["label"])
+    lab.journal_add(daas_home(), "retire", r["label"])
+    out(args, r, r["message"])
+
+
+def cmd_diff(args):
+    a = call("settings", strategy=args.a)
+    b = call("settings", strategy=args.b)
+    scopes = [("strategy", a, b)]
+    for i in range(min(len(a.get("items") or []), len(b.get("items") or []))):
+        scopes.append(("item %d (%s / %s)" % (i + 1, a["items"][i], b["items"][i]),
+                       call("settings", strategy=a["strategy"], item=str(i + 1)),
+                       call("settings", strategy=b["strategy"], item=str(i + 1))))
+    rows, data = [], []
+    for scope, sa, sb in scopes:
+        vb = {s["member"]: s["value"] for s in sb["settings"]}
+        for s in sa["settings"]:
+            if s["member"] in vb and vb[s["member"]] != s["value"] and s["member"] != "label":
+                rows.append([scope, s["member"], s["value"], vb[s["member"]]])
+                data.append(dict(scope=scope, setting=s["member"], a=s["value"], b=vb[s["member"]]))
+    out(args, data, table(rows, ["Scope", "Setting", a["strategy"], b["strategy"]]) if rows
+        else "No setting differs between '%s' and '%s'." % (a["strategy"], b["strategy"]))
+
+
+# --------------------------------------------------------------------------- analysis + lab
+
+def flush(label=None):
+    """Have DAAS write its in-memory closed orders and logs to disk (no-op if unreachable)."""
+    try:
+        call("flush", strategy=label, timeout=15)
+    except (NotRunning, CommandFailed):
+        pass
+
+
+def cmd_exit(args):
+    st = call("status")
+    orders = sum(s["orders"] for s in st["strategies"])
+    confirm(args, "Close DAAS (%d running strategy(ies), %d open order(s) - hidden SL/TP stop being managed)?"
+            % (st["running"], orders))
+    r = call("exit")
+    out(args, r, r["message"] + ". Running strategies resume when it is started again.")
+
+
+def resolve_label(name):
+    """Exact label via DAAS when it is running, else the name as given (for files)."""
+    try:
+        return call("show", strategy=name, timeout=10)["label"]
+    except NotRunning:
+        return name
+
+
+def window(args, label, entries):
+    """(since, description): --since / --days / --all, else a lab strategy's last change, else all."""
+    if getattr(args, "all", False):
+        return None, "all"
+    if getattr(args, "since", None):
+        try:
+            return lab.parse_since(args.since), "since " + args.since
+        except ValueError as e:
+            die(str(e))
+    if getattr(args, "days", None):
+        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=args.days - 1)
+        return start, "last %d day(s)" % args.days
+    st = lab.experiment_state(entries, label)
+    if st["changed"]:
+        return datetime.strptime(st["changed"], "%Y-%m-%d %H:%M:%S"), "since last change " + st["changed"]
+    return None, "all"
+
+
+def num(x, fmt="{:,.2f}"):
+    return "-" if x is None else fmt.format(x)
+
+
+def cmd_stats(args):
+    home = daas_home()
+    entries = lab.journal_read(home)
+    rows, data = [], []
+    flush()
+    for name in args.strategies:
+        label = resolve_label(name)
+        since, desc = window(args, label, entries)
+        s = lab.stats(lab.filter_deals(lab.read_deals(lab.strategy_dir(home, "Deals", label)), since))
+        s.update(strategy=label, window=desc)
+        data.append(s)
+        rows.append([label, desc, s["trades"], num(s["win_rate"], "{:.1f}%"), pl(s["net"]),
+                     num(s["profit_factor"]), pl(s["exp_per_lot"]), num(s["max_dd_per_lot"]),
+                     num(s["t_stat"]), num(s["avg_hold_min"], "{:.0f}m"), num(s["trades_per_hour"])])
+    out(args, data, table(rows, ["Strategy", "Window", "Trades", "Win", "Net", "PF", "Exp/lot",
+                                 "MaxDD/lot", "t", "Hold", "Tr/h"]) +
+        "\n\nExp/lot = average profit per trade per 1 lot; t = Exp/lot / standard error (|t| < 2: not yet significant).")
+
+
+def cmd_analyze(args):
+    home = daas_home()
+    label = resolve_label(args.strategy)
+    folder = lab.strategy_dir(home, "Logs", label)
+    live = memory_lines(("strategy", label), 100000)
+    if not folder and not live:
+        die("no log for '%s' yet" % label)
+    since, desc = window(args, label, lab.journal_read(home))
+    a = lab.analyze_log(lab.read_log_lines(folder, since, live))
+    a.update(strategy=label, window=desc)
+    if args.json:
+        print(json.dumps(a, indent=2, ensure_ascii=False))
+        return
+    pairs = [("Strategy", label), ("Window", "%s  (%s .. %s)" % (desc, a["first"], a["last"])),
+             ("Starts / stops", "%d / %d" % (a["starts"], a["stops"])),
+             ("Signals", "%d  (buy %d, sell %d)" % (a["signals"], a["buy_signals"], a["sell_signals"])),
+             ("Signal difference", "avg %s, median %s points" % (num(a["signal_diff_avg"]), num(a["signal_diff_median"]))),
+             ("Spread at signal", "fast %s / slow %s" % (num(a["spread_fast_avg"]), num(a["spread_slow_avg"]))),
+             ("Entries", "%d, exec avg %s ms (max %s), slippage avg %s" % (
+                 a["opened"], num(a["open_exec_ms_avg"]), num(a["open_exec_ms_max"], "{}"), num(a["open_slippage_avg"]))),
+             ("Exits", "%d, exec avg %s ms, slippage avg %s" % (a["closed"], num(a["close_exec_ms_avg"]), num(a["close_slippage_avg"]))),
+             ("Exit reasons", ", ".join("%s %d" % kv_ for kv_ in a["exit_reasons"].items()) or "-"),
+             ("Problems", a["problems"])]
+    text = kv(pairs)
+    if a["problem_samples"]:
+        text += "\n\nRecent problems:\n" + "\n".join("  " + p for p in a["problem_samples"])
+    print(text)
+
+
+def board_rows(home, min_trades):
+    flush()
+    st = call("status")
+    entries = lab.journal_read(home)
+    rows = []
+    for s in st["strategies"]:
+        if not s["lab"]:
+            continue
+        e = lab.experiment_state(entries, s["label"])
+        since = datetime.strptime(e["changed"], "%Y-%m-%d %H:%M:%S") if e["changed"] else None
+        v = lab.stats(lab.filter_deals(lab.read_deals(lab.strategy_dir(home, "Deals", s["label"])), since))
+        b = (lab.stats(lab.filter_deals(lab.read_deals(lab.strategy_dir(home, "Deals", e["parent"])), since))
+             if e["parent"] else None)
+        delta = (round(v["exp_per_lot"] - b["exp_per_lot"], 2)
+                 if b and v["exp_per_lot"] is not None and b["exp_per_lot"] is not None else None)
+        if v["trades"] < min_trades:
+            verdict = "collecting %d/%d" % (v["trades"], min_trades)
+        elif delta is None:
+            verdict = "no baseline"
+        elif delta > 0 and (v["t_stat"] or 0) >= 1.5:
+            verdict = "promising"
+        elif delta < 0:
+            verdict = "worse"
+        else:
+            verdict = "inconclusive"
+        rows.append(dict(strategy=s["label"], health=s["health"], status=s["status"], orders=s["orders"],
+                         pnl=s["pnl"], parent=e["parent"], since=e["changed"], changes=e["changes"],
+                         variant=v, baseline=b, delta_exp_per_lot=delta, verdict=verdict))
+    return rows
+
+
+def cmd_lab_board(args):
+    home = daas_home()
+    cfg = lab_cfg()
+    rows = board_rows(home, args.min_trades)
+    if args.json:
+        print(json.dumps(dict(limits=cfg, variants=rows), indent=2, ensure_ascii=False))
+        return
+    if not rows:
+        print("No lab strategies. Create one: daas lab new BASE NAME SETTING=VALUE ...")
+    else:
+        body = []
+        for r in rows:
+            v, b = r["variant"], r["baseline"] or {}
+            changes = "; ".join("%s %s->%s" % (k, ov[0], ov[1]) if isinstance(ov, list) else "%s=%s" % (k, ov)
+                                for k, ov in r["changes"].items()) or "(same as parent)"
+            body.append([r["strategy"], health(r), r["parent"] or "", (r["since"] or "")[5:16], v["trades"],
+                         num(v["win_rate"], "{:.0f}%"), pl(v["exp_per_lot"]), pl(b.get("exp_per_lot")),
+                         pl(r["delta_exp_per_lot"]), num(v["profit_factor"]), num(v["max_dd_per_lot"]),
+                         num(v["t_stat"]), r["verdict"], changes])
+        print(table(body, ["Variant", "Status", "Parent", "Since", "Trades", "Win", "Exp/lot", "Parent",
+                           "Delta", "PF", "MaxDD/lot", "t", "Verdict", "Changes"]))
+        print("\nBoth columns use only trades opened since the variant's last change, so they "
+              "compare the same market window. Exp/lot = profit per trade per 1 lot.")
+    print("Lab limits: %d/%d variants, max %s lots, sessions %s  (%s)"
+          % (len(rows), cfg["max_strategies"], cfg["max_lots"], ", ".join(cfg["sessions"]) or "NONE", cfg["file"]))
+
+
+def cmd_lab_new(args):
+    home = daas_home()
+    assigns = []
+    for a in args.assign:
+        if "=" not in a:
+            die("expected SETTING=VALUE, got %r" % a)
+        k, v = a.split("=", 1)
+        assigns.append((k.strip(), v.strip()))
+    r = call("clone", strategy=args.base, name=args.name)
+    label = r["label"]
+    changes = {}
+    try:
+        for k, v in assigns:
+            res = set_value(label, k, v, args.item)
+            if args.item:
+                res["item"] = args.item
+            changes[change_key(res)] = [res["old"], res["new"]]
+    except (CommandFailed, NotRunning) as e:
+        try:
+            call("delete", strategy=label)
+        except (CommandFailed, NotRunning):
+            pass
+        raise CommandFailed("%s - variant not created" % e)
+    lab.journal_add(home, "new", label, parent=r["parent"], changes=changes, capped=r["capped"] or None,
+                    note=args.note)
+    lines = [r["message"]] + ["  %s: %s -> %s" % (k, ov[0], ov[1]) for k, ov in changes.items()]
+    if args.start:
+        s = call("start", strategy=label)
+        lab.journal_add(home, "start", label)
+        lines.append(result_text(s))
+    out(args, dict(r, changes=changes), "\n".join(lines))
+
+
+def cmd_lab_note(args):
+    label = resolve_label(args.strategy)
+    e = lab.journal_add(daas_home(), "note", label, note=" ".join(args.text))
+    out(args, e, "Noted for %s." % label)
+
+
+def cmd_lab_journal(args):
+    entries = lab.journal_read(daas_home())
+    if args.strategy:
+        label = resolve_label(args.strategy).lower()
+        entries = [e for e in entries if e.get("strategy", "").lower() == label]
+    entries = entries[-args.lines:] if args.lines else entries
+    if args.json:
+        print(json.dumps(entries, indent=2, ensure_ascii=False))
+        return
+    rows = []
+    for e in entries:
+        detail = []
+        if e.get("parent"):
+            detail.append("from " + e["parent"])
+        for k, v in (e.get("changes") or {}).items():
+            detail.append("%s %s->%s" % (k, v[0], v[1]) if isinstance(v, list) else "%s=%s" % (k, v))
+        if e.get("capped"):
+            detail.append("capped: " + ", ".join(e["capped"]))
+        if e.get("result"):
+            res = e["result"]
+            detail.append("result: %s trades, exp/lot %s, PF %s" % (res.get("trades"), res.get("exp_per_lot"), res.get("profit_factor")))
+        if e.get("note"):
+            detail.append('"' + e["note"] + '"')
+        rows.append([e["t"], e["event"], e["strategy"], "; ".join(detail)])
+    print(table(rows, ["Time", "Event", "Strategy", "Details"]) if rows else "Journal is empty.")
+
+
+def cmd_lab_retire(args):
+    home = daas_home()
+    s = call("show", strategy=args.strategy)
+    label = s["label"]
+    if not s["lab"]:
+        die("'%s' is not a lab strategy" % label)
+    if s["orders"] > 0:
+        if not args.flatten:
+            die("'%s' has %d open order(s): wait for them to close, or pass --flatten" % (label, s["orders"]))
+        call("flatten", strategy=label)
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            time.sleep(2)
+            s = call("show", strategy=label)
+            if s["orders"] == 0:
+                break
+        else:
+            die("'%s' still has %d open order(s) after flatten; not retired" % (label, s["orders"]))
+    if s["running"]:
+        call("stop", strategy=label)
+    flush(label)
+    e = lab.experiment_state(lab.journal_read(home), label)
+    since = datetime.strptime(e["changed"], "%Y-%m-%d %H:%M:%S") if e["changed"] else None
+    result = lab.stats(lab.filter_deals(lab.read_deals(lab.strategy_dir(home, "Deals", label)), since))
+    call("delete", strategy=label)
+    lab.journal_add(home, "retire", label, note=args.note,
+                    result={k: result[k] for k in ("trades", "win_rate", "net", "exp_per_lot", "profit_factor", "t_stat")})
+    out(args, result, "Retired '%s' (%d trades, exp/lot %s). Its logs and deals stay on disk."
+        % (label, result["trades"], num(result["exp_per_lot"])))
+
+
+def cmd_lab_limits(args):
+    cfg = lab_cfg()
+    out(args, cfg, kv([("Config file", cfg["file"]), ("Name prefix", cfg["prefix"]),
+                       ("Max variants", cfg["max_strategies"]), ("Max lots", cfg["max_lots"]),
+                       ("Allowed sessions", ", ".join(cfg["sessions"]) or "NONE (lab strategies cannot start)")]))
+
+
+def cmd_watch(args):
+    if args.json:
+        die("watch does not support --json; use 'status --json' in a loop")
+    try:
+        while True:
+            try:
+                text = status_text(call("status"))
+            except (NotRunning, CommandFailed) as e:
+                text = paint("DAAS unreachable: %s" % e, "31")
+            sys.stdout.write("\033[2J\033[H" if COLOR else "")
+            if not COLOR:
+                os.system("cls" if os.name == "nt" else "clear")
+            print(text + "\n\nrefresh %ss - Ctrl+C to quit" % args.interval)
+            sys.stdout.flush()
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print()
+
+
+# --------------------------------------------------------------------------- commands (files)
+
+def find_dir(parent, name, what):
+    """Folder under parent matching name exactly, case-insensitively, or as a unique part."""
+    if not os.path.isdir(parent):
+        die("%s folder not found: %s (set DAAS_HOME)" % (what, parent))
+    dirs = [d for d in os.listdir(parent) if os.path.isdir(os.path.join(parent, d))]
+    for d in dirs:
+        if d.lower() == name.lower():
+            return os.path.join(parent, d)
+    part = [d for d in dirs if name.lower() in d.lower()]
+    if len(part) == 1:
+        return os.path.join(parent, part[0])
+    return part or None
+
+
+def log_sources(home, name, side):
+    """What to read for `logs NAME`: list of (label, file or None, ("session", name, side) |
+    ("strategy", label)). Files lag behind DAAS's in-memory log, which is merged in when
+    DAAS is running."""
+    logs = os.path.join(home, "Logs")
+    sessions = os.path.join(logs, "sessions")
+    hit = find_dir(sessions, name, "Logs\\sessions") if os.path.isdir(sessions) else None
+    if isinstance(hit, str):
+        session = os.path.basename(hit)
+        out_ = []
+        for s in ([side] if side else ["quote", "trade"]):
+            path = os.path.join(hit, s, "current_logs.txt")
+            out_.append((session + "/" + s, path if os.path.isfile(path) else None, ("session", session, s)))
+        return out_
+    try:
+        label = call("show", strategy=name, timeout=10)["label"]
+    except NotRunning:
+        label = None
+    except CommandFailed:
+        label = None
+    folder = lab.strategy_dir(home, "Logs", label) if label else None
+    if not label:
+        hit2 = find_dir(logs, name, "Logs") if os.path.isdir(logs) else None
+        if isinstance(hit2, str) and os.path.basename(hit2).lower() != "sessions":
+            folder, label = hit2, os.path.basename(hit2)
+    if label:
+        path = os.path.join(folder, "current_logs.txt") if folder else None
+        return [(label, path if path and os.path.isfile(path) else None, ("strategy", label))]
+    options = ([d for d in os.listdir(logs) if d.lower() != "sessions"] if os.path.isdir(logs) else []) + \
+              (["session " + d for d in os.listdir(sessions)] if os.path.isdir(sessions) else [])
+    die("no log for '%s' (have: %s)" % (name, ", ".join(options)))
+
+
+# FIX logon fields that carry credentials: Username, Password, NewPassword, RawData.
+FIX_SECRET = re.compile(r"(^|[\x01|])(553|554|925|96)=[^\x01|]*")
+
+
+def clean_log_line(line):
+    line = FIX_SECRET.sub(r"\1\2=***", line)
+    return line.replace("\x01", "|")
+
+
+def head_lines(path, n):
+    """DAAS writes its logs newest-first: the first n lines are the latest n."""
+    lines = []
+    if not path:
+        return lines
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.rstrip("\r\n")
+            if line:
+                lines.append(clean_log_line(line))
+                if len(lines) >= n:
+                    break
+    return lines
+
+
+def memory_lines(source, n):
+    """Newest-first lines DAAS holds in memory and has not written to disk yet ([] if unreachable)."""
+    try:
+        if source[0] == "session":
+            raw = call("log", session=source[1], lines=n, timeout=10)[source[2]]
+        else:
+            raw = call("log", strategy=source[1], lines=n, timeout=10)["lines"]
+    except (NotRunning, CommandFailed):
+        return []
+    return [clean_log_line(l) for l in raw if l and l.strip()]
+
+
+def _line_time(line):
+    m = lab._TS.match(line)
+    if not m:
+        return datetime.min
+    dd, mm, yy, h, mi, s, ms, _ = m.groups()
+    return datetime(int(yy), int(mm), int(dd), int(h), int(mi), int(s), int((ms or "0").ljust(3, "0")) * 1000)
+
+
+def latest_lines(path, source, n):
+    """Latest n lines (newest first) from the file and DAAS's memory combined."""
+    seen, merged = set(), []
+    for line in memory_lines(source, n) + head_lines(path, n):
+        if line not in seen:
+            seen.add(line)
+            merged.append(line)
+    merged.sort(key=_line_time, reverse=True)
+    return merged[:n]
+
+
+def cmd_logs(args):
+    sources = log_sources(daas_home(), args.name, args.side)
+    if args.json:
+        print(json.dumps({label: list(reversed(latest_lines(p, src, args.lines))) for label, p, src in sources}, indent=2))
+        return
+    many = len(sources) > 1
+    last_top = {}
+    for label, path, src in sources:
+        lines = latest_lines(path, src, args.lines)
+        last_top[label] = lines[0] if lines else None
+        if args.grep:
+            lines = [l for l in lines if args.grep.lower() in l.lower()]
+        if many:
+            print(paint("== %s ==" % label, "36"))
+        print("\n".join(reversed(lines)) if lines else "(empty)")
+    if not args.follow:
+        return
+    try:
+        while True:
+            time.sleep(1)
+            for label, path, src in sources:
+                fresh = []
+                for line in latest_lines(path, src, 500):
+                    if line == last_top[label]:
+                        break
+                    fresh.append(line)
+                if fresh:
+                    last_top[label] = fresh[0]
+                    if args.grep:
+                        fresh = [l for l in fresh if args.grep.lower() in l.lower()]
+                    for line in reversed(fresh):
+                        print(("[%s] " % label if many else "") + line)
+                    sys.stdout.flush()
+    except KeyboardInterrupt:
+        pass
+
+
+def parse_deal_time(s):
+    for fmt in ("%Y.%m.%d %H.%M.%S", "%Y.%m.%d %H:%M:%S"):
+        try:
+            return datetime.strptime(s.strip(), fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def read_deals(folder):
+    deals = {}
+    for path in glob.glob(os.path.join(folder, "closed_orders*.csv")):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for row in csv.reader(f, delimiter=";"):
+                if len(row) < 10 or row[0].startswith("ClientOrderId"):
+                    continue
+                try:
+                    d = dict(id=row[0], opened=parse_deal_time(row[1]), type=row[2], side=row[3],
+                             volume=float(row[4]), symbol=row[5], open=row[6],
+                             closed=parse_deal_time(row[7]), close=row[8], profit=float(row[9]))
+                except ValueError:
+                    continue
+                if d["closed"]:
+                    deals[(d["id"], row[7])] = d
+    return sorted(deals.values(), key=lambda d: d["closed"])
+
+
+def cmd_deals(args):
+    home = daas_home()
+    flush()
+    folder = find_dir(os.path.join(home, "Deals"), args.strategy, "Deals")
+    if not isinstance(folder, str):
+        have = ", ".join(folder) if folder else ", ".join(os.listdir(os.path.join(home, "Deals")))
+        die("no deals folder for '%s' (have: %s)" % (args.strategy, have))
+    deals = read_deals(folder)
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    if args.all:
+        label = "all recorded"
+    elif args.days:
+        start = today - timedelta(days=args.days - 1)
+        deals = [d for d in deals if d["closed"] >= start]
+        label = "last %d day(s)" % args.days
+    else:
+        deals = [d for d in deals if d["closed"] >= today]
+        label = "today " + today.strftime("%Y-%m-%d")
+    wins = [d for d in deals if d["profit"] > 0]
+    losses = [d for d in deals if d["profit"] < 0]
+    total = round(sum(d["profit"] for d in deals), 2)
+    summary = dict(strategy=os.path.basename(folder), range=label, trades=len(deals), wins=len(wins),
+                   losses=len(losses), net=total,
+                   win_rate=round(100.0 * len(wins) / len(deals), 1) if deals else None)
+    if args.json:
+        print(json.dumps(dict(summary, deals=[dict(d, opened=d["opened"].isoformat() if d["opened"] else None,
+                                                     closed=d["closed"].isoformat()) for d in deals]), indent=2))
+        return
+    shown = deals if args.limit == 0 else deals[-args.limit:]
+    rows = [[d["id"], d["opened"].strftime("%Y-%m-%d %H:%M:%S") if d["opened"] else "", d["symbol"], d["side"],
+             "%g" % d["volume"], d["open"], d["closed"].strftime("%Y-%m-%d %H:%M:%S"), d["close"], pl(d["profit"])]
+            for d in shown]
+    parts = ["Closed orders of '%s' - %s (DAAS local time, profit as recorded by DAAS)" % (summary["strategy"], label)]
+    parts.append(table(rows, ["Order", "Opened", "Symbol", "Side", "Lots", "Open", "Closed", "Close", "Profit"],
+                       ["left", "left", "left", "left", "right", "right", "left", "right", "right"])
+                 if rows else "No closed orders in this range.")
+    if len(shown) < len(deals):
+        parts.append("(showing last %d of %d; --limit 0 for all)" % (len(shown), len(deals)))
+    wr = "" if summary["win_rate"] is None else ", %.1f%%" % summary["win_rate"]
+    parts.append("\nNet %s  |  %d trades (%d W / %d L%s)" % (pl(total), len(deals), len(wins), len(losses), wr))
+    print("\n".join(parts))
+
+
+# --------------------------------------------------------------------------- main
+
+def main():
+    def global_flags(default):
+        g = argparse.ArgumentParser(add_help=False, argument_default=default)
+        g.add_argument("--json", action="store_true", help="machine-readable output")
+        g.add_argument("--no-color", action="store_true", help="disable colours")
+        return g
+
+    # Flags work before or after the command; SUPPRESS keeps a subcommand's defaults from
+    # overwriting a flag given before it (daas --json status).
+    common = global_flags(argparse.SUPPRESS)
+    p = argparse.ArgumentParser(prog="daas", parents=[global_flags(None)],
+                                description="Command line for DAAS by @MelodyTrady.",
+                                epilog="STRATEGY = exact name, number from 'daas status', or a unique part of "
+                                       "the name. Env: DAAS_HOME (DAAS folder, for logs/deals).")
+    sub = p.add_subparsers(dest="cmd", metavar="COMMAND")
+
+    def add(name, fn, help, aliases=()):
+        sp = sub.add_parser(name, aliases=list(aliases), parents=[common], help=help)
+        sp.set_defaults(fn=fn)
+        return sp
+
+    add("status", cmd_status, "strategies, health, PnL and sessions (default)", ["st"])
+    add("ping", cmd_ping, "is DAAS running; app info")
+    add("sessions", cmd_sessions, "broker/feed connections")
+    add("show", cmd_show, "one strategy in detail").add_argument("strategy")
+    add("start", cmd_start, "start a strategy").add_argument("strategy")
+    for name, fn, help in (("stop", cmd_stop, "stop a strategy (confirms if orders are open)"),
+                           ("flatten", cmd_flatten, "close all positions of a strategy (confirms)")):
+        sp = add(name, fn, help)
+        sp.add_argument("strategy")
+        sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+    sp = add("stopall", cmd_stopall, "stop every running strategy (confirms)")
+    sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+
+    sp = add("settings", cmd_settings, "list a strategy's settings")
+    sp.add_argument("strategy")
+    sp.add_argument("--item", "-i", help="instrument/pair number or name for per-instrument settings")
+    sp.add_argument("--filter", "-f", help="only settings whose name/section contains this text")
+
+    sp = add("set", cmd_set, "change a setting: daas set STRATEGY SETTING VALUE")
+    sp.add_argument("strategy")
+    sp.add_argument("setting", help="setting name (e.g. Lots), friendly name, or # from 'settings'")
+    sp.add_argument("value", nargs="+")
+    sp.add_argument("--item", "-i", help="instrument/pair number or name")
+
+    sp = add("logs", cmd_logs, "show a strategy or session log", ["log"])
+    sp.add_argument("name", help="strategy label or session name (e.g. FEED, Pepper)")
+    sp.add_argument("--lines", "-n", type=int, default=40, help="number of latest lines (default 40)")
+    sp.add_argument("--follow", "-f", action="store_true", help="keep printing new lines")
+    sp.add_argument("--grep", "-g", help="only lines containing this text")
+    side = sp.add_mutually_exclusive_group()
+    side.add_argument("--quote", dest="side", action="store_const", const="quote", help="session: price feed log only")
+    side.add_argument("--trade", dest="side", action="store_const", const="trade", help="session: trading log only")
+
+    sp = add("deals", cmd_deals, "closed orders recorded by DAAS (default: today)")
+    sp.add_argument("strategy")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--days", type=int, metavar="N", help="last N days incl. today")
+    g.add_argument("--all", action="store_true", help="everything recorded")
+    sp.add_argument("--limit", "-n", type=int, default=30, help="show the last N (0 = all, default 30)")
+
+    sp = add("watch", cmd_watch, "live status")
+    sp.add_argument("--interval", "-n", type=float, default=5, help="seconds (default 5)")
+
+    sp = add("exit", cmd_exit, "close DAAS normally (saves everything; confirms)")
+    sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+    add("connect", cmd_connect, "connect a session (like the app's Connect)").add_argument("session")
+    add("disconnect", cmd_connect, "disconnect a session").add_argument("session")
+
+    sp = add("diff", cmd_diff, "settings that differ between two strategies")
+    sp.add_argument("a")
+    sp.add_argument("b")
+
+    def add_window(sp):
+        g = sp.add_mutually_exclusive_group()
+        g.add_argument("--since", metavar="T", help="YYYY-MM-DD[ HH:MM] or 90m / 6h / 2d / 1w")
+        g.add_argument("--days", type=int, metavar="N", help="last N days incl. today")
+        g.add_argument("--all", action="store_true", help="everything recorded")
+
+    sp = add("stats", cmd_stats, "performance per strategy (default window: since last lab change, else all)")
+    sp.add_argument("strategies", nargs="+", metavar="STRATEGY")
+    add_window(sp)
+
+    sp = add("analyze", cmd_analyze, "log mechanics: signals, fills, slippage, exit reasons, problems")
+    sp.add_argument("strategy")
+    add_window(sp)
+
+    sp = add("clone", cmd_clone, "copy a strategy as a stopped lab strategy (lab_ prefix added)")
+    sp.add_argument("source")
+    sp.add_argument("name")
+
+    sp = add("delete", cmd_delete, "delete a stopped, flat lab strategy (confirms)")
+    sp.add_argument("strategy")
+    sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+
+    lp = sub.add_parser("lab", parents=[common], help="strategy experiments (default: leaderboard)")
+    lp.set_defaults(fn=cmd_lab_board, min_trades=20)
+    lsub = lp.add_subparsers(dest="labcmd", metavar="LABCOMMAND")
+
+    def ladd(name, fn, help):
+        x = lsub.add_parser(name, parents=[common], help=help)
+        x.set_defaults(fn=fn)
+        return x
+
+    x = ladd("board", cmd_lab_board, "leaderboard of variants vs their parents")
+    x.add_argument("--min-trades", type=int, default=20, help="trades needed before a verdict (default 20)")
+    x = ladd("new", cmd_lab_new, "create a variant: daas lab new BASE NAME SETTING=VALUE ...")
+    x.add_argument("base")
+    x.add_argument("name", help="variant name (lab_ prefix is added)")
+    x.add_argument("assign", nargs="*", metavar="SETTING=VALUE")
+    x.add_argument("--item", "-i", help="instrument for the settings (default: auto for single-instrument strategies)")
+    x.add_argument("--note", help="hypothesis being tested")
+    x.add_argument("--start", action="store_true", help="start it right away")
+    x = ladd("note", cmd_lab_note, "add a note (hypothesis, conclusion) to the journal")
+    x.add_argument("strategy")
+    x.add_argument("text", nargs="+")
+    x = ladd("journal", cmd_lab_journal, "experiment history")
+    x.add_argument("strategy", nargs="?")
+    x.add_argument("--lines", "-n", type=int, default=40, help="last N entries (0 = all)")
+    x = ladd("retire", cmd_lab_retire, "stop and delete a variant, recording its result")
+    x.add_argument("strategy")
+    x.add_argument("--flatten", action="store_true", help="close its open orders first")
+    x.add_argument("--note", help="conclusion")
+    ladd("limits", cmd_lab_limits, "show the lab limits")
+
+    args = p.parse_args()
+    if not getattr(args, "fn", None):
+        args.fn = cmd_status
+    if not hasattr(args, "yes"):
+        args.yes = False
+
+    global COLOR
+    COLOR = (not args.no_color and not args.json and sys.stdout.isatty()
+             and "NO_COLOR" not in os.environ and enable_ansi())
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+    try:
+        args.fn(args)
+    except NotRunning as e:
+        die(str(e), 2)
+    except CommandFailed as e:
+        die(str(e), 1)
+
+
+if __name__ == "__main__":
+    main()

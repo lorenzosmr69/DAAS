@@ -13,7 +13,8 @@ Compared with the original 1.71.0 binary this build:
 - fixes strategies that showed **Running** after their worker had died;
 - protects saved strategies from being wiped by a failed load, with automatic `.reg` backups;
 - adds **Telegram** remote control and alerts (main menu → *Telegram* → *Telegram settings…*):
-  dashboard, start / stop / flatten, and a button editor for every strategy and instrument setting.
+  dashboard, start / stop / flatten, and a button editor for every strategy and instrument setting;
+- adds a **command line** (`daas status`, `daas stop …`, `daas set …`, `daas logs …`) for local and SSH use.
 
 ## Build
 
@@ -33,6 +34,10 @@ and the rest of the original runtime files next to it).
 |------|------|
 | `src/` | Application source and embedded data (`DAAS-cleaned.csproj`) |
 | `src/MainForm.Telegram*.cs`, `src/TelegramControl.cs`, `src/TelegramSettingsForm.cs` | Telegram bot, settings editor, settings window |
+| `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
+| `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
+| `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
+| `skills/daas-lab/` | Claude Code skill for the improvement loop |
 | `lib/` | Third-party assemblies the app compiles against |
 | `tools/` | Post-build resource injector (dnlib) and the extracted WinForms resources |
 
@@ -41,3 +46,45 @@ and the rest of the original runtime files next to it).
 Configured from the app (*Telegram → Telegram settings…*) and stored in `telegram_config.json`
 next to `DAAS.exe` — that file holds the bot token and is deliberately **not** in this repository.
 Only the Telegram user IDs listed there can control DAAS; everyone else is just told their ID.
+
+## Command line
+
+`cli\daas.cmd` (Python 3 + `pip install tabulate`; put `cli\` on PATH). It talks to the running
+app over the named pipe `\\.\pipe\DAAS.control`, which only the Windows user running DAAS can
+open; commands run on the UI thread exactly like Telegram commands.
+
+```
+daas status                         strategies (health, PnL, orders, errors) and sessions
+daas show|start|stop|flatten NAME   NAME = exact name, number from `daas status`, or unique part
+daas stopall                        stop/flatten/stopall ask for confirmation (--yes to skip)
+daas sessions                       connection state, balance/equity per session
+daas settings NAME [--item N]       every persisted setting, with allowed values
+daas set NAME SETTING VALUE         same rules/side effects as the Telegram editor, saved to registry
+daas logs NAME [-n 40] [-f]         strategy or session log, chronological (FIX credentials masked)
+daas deals NAME [--days N|--all]    closed orders recorded by DAAS
+daas watch                          live status
+```
+
+`--json` on every command. `logs` and `deals` read the files in the DAAS folder and also work
+while DAAS is closed (`DAAS_HOME` overrides the folder). Exit codes: 0 ok, 1 command failed,
+2 DAAS not reachable.
+
+### Strategy lab (automated improvement loop)
+
+```
+daas stats NAME... [--since T]      win rate, profit factor, expectancy per lot, drawdown, t
+daas analyze NAME [--since T]       signals, entry/exit slippage and latency, exit reasons, problems
+daas lab                            each variant vs its parent over the same time window
+daas lab new BASE NAME K=V ... [--note "hypothesis"] [--start]
+daas lab retire NAME [--note "conclusion"]      daas lab journal / note / limits
+```
+
+Lab strategies are clones named `lab_…`. DAAS itself enforces `lab_config.json` (next to
+`DAAS.exe`, example in `cli/`): maximum number of variants, maximum lot size, and the sessions
+they may trade on. Lab strategies can only be deleted when stopped and flat, clones get fresh
+order comments and start stopped with auto-start off. The experiment journal is
+`<DAAS folder>\Lab\journal.jsonl`.
+
+`skills/daas-lab/SKILL.md` is a Claude Code skill (copy to `~/.claude/skills/daas-lab/`) that runs
+one iteration of the loop: control + single-change variants, evaluation, retire / keep, new
+hypotheses, journal, report. Run it repeatedly with `/loop 2h /daas-lab <base strategy>`.
