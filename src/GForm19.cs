@@ -14,7 +14,7 @@ using DAAS.Strategies;
 using DAAS.Strategies.OneLeg;
 using FXCommonObjects;
 
-public sealed class GForm19 : Form
+public sealed partial class GForm19 : Form
 {
 	private sealed class Class296
 	{
@@ -514,6 +514,7 @@ public sealed class GForm19 : Form
 		checkBox_12.Visible = false;
 		Text = gclass57_0.method_3(Class439.smethod_0(-435315569)) + Class439.smethod_0(-435406247) + oneLegStrategy_1.label;
 		GClass30.smethod_10(dataGridView_2);
+		Extras_Init();
 		GClass30.smethod_10(dataGridView_0);
 		GClass30.smethod_10(dataGridView_1);
 		DataGridViewComboBoxColumn obj = dataGridView_2.Columns[dataGridViewComboBoxColumn_2.DisplayIndex] as DataGridViewComboBoxColumn;
@@ -850,6 +851,7 @@ public sealed class GForm19 : Form
 		oneLegStrategy_0.SlowSessionName = oneLegStrategy_0.SlowSession.SessionName;
 		oneLegStrategy_0.Mapping = richTextBox_0.Text.Replace('\n', ';');
 		oneLegStrategy_0.suffix = textBox_2.Text;
+		Extras_Apply();
 		oneLegStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, 0);
 		oneLegStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_0.Value.Hour, dateTimePicker_0.Value.Minute, 0);
 		oneLegStrategy_0.MinOrdLifetime = (int)numericUpDown_11.Value;
@@ -976,12 +978,7 @@ public sealed class GForm19 : Form
 
 	private void toolStripMenuItem_1_Click(object sender, EventArgs e)
 	{
-		int index = dataGridView_2.SelectedRows[0].Index;
-		if (index < oneLegStrategy_0.lstInstruments.Count && index >= 0)
-		{
-			oneLegStrategy_0.lstInstruments[index].MaxBuyDiff = -2147483647.0;
-			oneLegStrategy_0.lstInstruments[index].MaxSellDiff = -2147483647.0;
-		}
+		ClearMaxDiffSelected();
 	}
 
 	private void toolStripMenuItem_2_Click(object sender, EventArgs e)

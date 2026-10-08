@@ -25,7 +25,7 @@ using Newtonsoft.Json.Linq;
 //   close fill: ClientOrderId = id returned by CloseOrder, Side = closing side
 // Quantities are lots. Every callback into DAAS is wrapped: an exception on a connector thread
 // must never take the process down.
-public sealed class TradeLockerConnector : GInterface0
+public sealed partial class TradeLockerConnector : GInterface0
 {
 	private sealed class TlInstrument
 	{
@@ -739,6 +739,7 @@ public sealed class TradeLockerConnector : GInterface0
 			}
 			SetStatus(ConnectionStatus.CONNECTED);
 			WriteToLog("Connected");
+			StartStream(gen);
 			new Thread(() => QuoteLoop(gen))
 			{
 				IsBackground = true,
@@ -1034,10 +1035,16 @@ public sealed class TradeLockerConnector : GInterface0
 		{
 			try
 			{
-				GClass47[] list = SymbolsList.ToArray().Where(s => s != null && symbolMap.ContainsKey(s.Name)).ToArray();
+				// Symbols the price stream delivers are not polled.
+				GClass47[] list = SymbolsList.ToArray().Where(s => s != null && symbolMap.ContainsKey(s.Name) && !StreamCovers(s.Name)).ToArray();
 				if (list.Length == 0)
 				{
-					Thread.Sleep(500);
+					Thread.Sleep(200);
+					continue;
+				}
+				if (pollSlowUntil > sw.ElapsedMilliseconds)
+				{
+					Thread.Sleep(50);
 					continue;
 				}
 				index %= list.Length;
@@ -1061,11 +1068,17 @@ public sealed class TradeLockerConnector : GInterface0
 				{
 					return;
 				}
-				int n = Interlocked.Increment(ref quoteErrors);
 				if (ex is TlHttpException h && h.Code == 429)
 				{
-					Thread.Sleep(1000);
+					// Rate limited: back off without counting it as a broken connection.
+					pollSlowUntil = sw.ElapsedMilliseconds + 1500;
+					if (++rateLimitedPolls == 1 || rateLimitedPolls % 50 == 0)
+					{
+						WriteToLog("price polling rate limited (" + rateLimitedPolls + "x so far)");
+					}
+					continue;
 				}
+				int n = Interlocked.Increment(ref quoteErrors);
 				if (n == 1 || n % 20 == 0)
 				{
 					WriteToLog("quote error (" + n + "): " + ex.Message);
@@ -1103,8 +1116,12 @@ public sealed class TradeLockerConnector : GInterface0
 		{
 			return;
 		}
-		double bid = D(d["bp"]);
-		double ask = D(d["ap"]);
+		ApplyQuote(sym, D(d["bp"]), D(d["ap"]), D(d["bs"]), D(d["as"]));
+	}
+
+	// Sizes below 0 = not given (the stream has none).
+	private void ApplyQuote(GClass47 sym, double bid, double ask, double bidSize, double askSize)
+	{
 		if (bid <= 0.0 || ask <= 0.0)
 		{
 			return;
@@ -1113,8 +1130,14 @@ public sealed class TradeLockerConnector : GInterface0
 		double oldAsk = sym.double_5;
 		sym.double_4 = bid;
 		sym.double_5 = ask;
-		sym.double_6 = D(d["bs"]);
-		sym.double_7 = D(d["as"]);
+		if (bidSize >= 0.0)
+		{
+			sym.double_6 = bidSize;
+		}
+		if (askSize >= 0.0)
+		{
+			sym.double_7 = askSize;
+		}
 		sym.dateTime_0 = DateTime.Now;
 		sym.dateTime_1 = DateTime.Now;
 		double eps = Math.Pow(10.0, -Math.Max(sym.NumDigits, 0) - 1);
@@ -1448,11 +1471,12 @@ public sealed class TradeLockerConnector : GInterface0
 					lastHistory = DateTime.Now;
 					Confirm(open);
 				}
-				else if ((DateTime.Now - lastState).TotalSeconds >= 2.0)
+				else if ((DateTime.Now - lastState).TotalMilliseconds >= stateEveryMs)
 				{
 					lastState = DateTime.Now;
 					RefreshAccountState();
 					RefreshPositions();
+					stateEveryMs = Math.Max(2000.0, stateEveryMs * 0.92);
 				}
 				else if (!detailsDone)
 				{
@@ -1473,8 +1497,19 @@ public sealed class TradeLockerConnector : GInterface0
 				{
 					return;
 				}
+				if (ex is TlHttpException h && h.Code == 429)
+				{
+					// Account refreshes give way when the server is limiting: every 2 s up to every 12 s.
+					stateEveryMs = Math.Min(12000.0, stateEveryMs * 1.7);
+					if (++rateLimitedWork == 1 || rateLimitedWork % 50 == 0)
+					{
+						WriteToLog("account refresh rate limited (" + rateLimitedWork + "x so far), now every " + (stateEveryMs / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s");
+					}
+					Thread.Sleep(1000);
+					continue;
+				}
 				WriteToLog("work loop: " + ex.Message);
-				Thread.Sleep((ex is TlHttpException h && h.Code == 429) ? 1000 : 300);
+				Thread.Sleep(300);
 			}
 		}
 	}
@@ -1783,6 +1818,7 @@ public sealed class TradeLockerConnector : GInterface0
 			key.SetValue("TLAccount", Account ?? string.Empty);
 			key.SetValue("TLDeveloperKey", Protect(DeveloperKey));
 			key.SetValue("TLQuoteIntervalMs", QuoteIntervalMs);
+			key.SetValue("TLQuoteFeed", QuoteFeed ?? "stream");
 			key.SetValue("SymbolsFilePath", SymbolsFilePath ?? string.Empty);
 			try
 			{
@@ -1826,6 +1862,7 @@ public sealed class TradeLockerConnector : GInterface0
 			Account = key.GetValue("TLAccount", string.Empty).ToString();
 			DeveloperKey = Unprotect(key.GetValue("TLDeveloperKey", string.Empty).ToString());
 			int.TryParse(key.GetValue("TLQuoteIntervalMs", "0").ToString(), out QuoteIntervalMs);
+			QuoteFeed = key.GetValue("TLQuoteFeed", "stream").ToString();
 			SymbolsFilePath = key.GetValue("SymbolsFilePath", string.Empty).ToString();
 			RegistryKey inst = currentUser.OpenSubKey(AppKey + "\\Instruments");
 			if (inst != null)

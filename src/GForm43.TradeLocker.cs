@@ -31,6 +31,8 @@ public sealed partial class GForm43
 
 	private NumericUpDown tlInterval;
 
+	private ComboBox tlFeed;
+
 	private Button tlTest;
 
 	private Button tlFill;
@@ -74,7 +76,14 @@ public sealed partial class GForm43
 			Increment = 50m,
 			Width = 80
 		};
-		TL_Row("Min ms per symbol", tlInterval, ref y, "0 = as fast as allowed");
+		TL_Row("Min ms per symbol", tlInterval, ref y, "polling only; 0 = as fast as allowed");
+		tlFeed = new ComboBox
+		{
+			DropDownStyle = ComboBoxStyle.DropDown
+		};
+		tlFeed.Items.AddRange(new object[2] { "stream", "polling" });
+		tlFeed.Text = "stream";
+		TL_Row("Prices", tlFeed, ref y, "stream = live push, or a wss:// URL");
 		tlTest = new Button
 		{
 			Text = "Test login",
@@ -100,7 +109,7 @@ public sealed partial class GForm43
 			Multiline = true,
 			ReadOnly = true,
 			ScrollBars = ScrollBars.Vertical,
-			Text = "Prices are polled (TradeLocker has no public price stream), usually 10 requests/s for the whole session: tick only the symbols you trade on the Symbols tab." + System.Environment.NewLine + "Orders: market IOC. Closing: by position. Stop loss / take profit are sent with the order when the strategy sets them."
+			Text = "Prices: 'stream' uses the live price feed of the TradeLocker web terminal (every tick, no rate limit); symbols it cannot serve are polled. 'polling' asks the REST API, which TradeLocker limits to a few requests per second for the whole session: tick only the symbols you trade on the Symbols tab." + System.Environment.NewLine + "Orders: market IOC. Closing: by position. Stop loss / take profit are sent with the order when the strategy sets them."
 		};
 		tlTab.Controls.Add(tlResult);
 		comboBox_0.Items.Add(TLType);
@@ -228,6 +237,7 @@ public sealed partial class GForm43
 		c.Account = tlAccount.Text.Trim();
 		c.DeveloperKey = tlDevKey.Text.Trim();
 		c.QuoteIntervalMs = (int)tlInterval.Value;
+		c.QuoteFeed = tlFeed.Text.Trim().Length == 0 ? "stream" : tlFeed.Text.Trim();
 		return c;
 	}
 
@@ -282,9 +292,10 @@ public sealed partial class GForm43
 		tlAccount.Text = c.Account;
 		tlDevKey.Text = c.DeveloperKey;
 		tlInterval.Value = Math.Max(tlInterval.Minimum, Math.Min(tlInterval.Maximum, c.QuoteIntervalMs));
+		tlFeed.Text = string.IsNullOrWhiteSpace(c.QuoteFeed) ? "stream" : c.QuoteFeed;
 		if (c.Status == ConnectionStatus.CONNECTED)
 		{
-			tlResult.Text = "Connected: account #" + c.AccNumText + " (" + c.AccountName + ", " + c.AccountCurrency + "), balance " + c.GetBalance().ToString("0.00", CultureInfo.InvariantCulture) + System.Environment.NewLine + tlResult.Text;
+			tlResult.Text = "Connected: account #" + c.AccNumText + " (" + c.AccountName + ", " + c.AccountCurrency + "), balance " + c.GetBalance().ToString("0.00", CultureInfo.InvariantCulture) + ", prices: " + c.QuoteSourceText + System.Environment.NewLine + tlResult.Text;
 		}
 	}
 

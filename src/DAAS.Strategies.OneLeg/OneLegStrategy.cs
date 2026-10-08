@@ -17,7 +17,7 @@ using mtapi.mt5;
 
 namespace DAAS.Strategies.OneLeg;
 
-public class OneLegStrategy : GInterface3
+public partial class OneLegStrategy : GInterface3
 {
 	private sealed class Class650
 	{
@@ -1184,6 +1184,7 @@ public class OneLegStrategy : GInterface3
 			VerboseOffsetToLog = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435348416), Class439.smethod_0(-435413510)).ToString());
 			suffix = registryKey.GetValue(Class439.smethod_0(-435346320), string.Empty).ToString();
 			Mapping = registryKey.GetValue(Class439.smethod_0(-435346298), string.Empty).ToString();
+			AutoMapping = !bool.TryParse(registryKey.GetValue("AutoMapping", "True").ToString(), out bool autoMapping) || autoMapping;
 			ReverseTrading = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435318045), Class439.smethod_0(-435413510)).ToString());
 			UseNewsFilter = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366198), Class439.smethod_0(-435413510)).ToString());
 			EnableEquityControl = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366178), Class439.smethod_0(-435413510)).ToString());
@@ -1253,6 +1254,7 @@ public class OneLegStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435348416), VerboseOffsetToLog);
 			registryKey.SetValue(Class439.smethod_0(-435346320), suffix);
 			registryKey.SetValue(Class439.smethod_0(-435346298), Mapping);
+			registryKey.SetValue("AutoMapping", AutoMapping);
 			registryKey.SetValue(Class439.smethod_0(-435318045), ReverseTrading);
 			registryKey.SetValue(Class439.smethod_0(-435366198), UseNewsFilter);
 			registryKey.SetValue(Class439.smethod_0(-435366178), EnableEquityControl);
@@ -1957,9 +1959,10 @@ public class OneLegStrategy : GInterface3
 		{
 			return;
 		}
+		string autoName = AutoMapping ? AutoFastInstrument(Symbol.Name) : null;
 		for (int i = 0; i < lstInstruments.Count; i++)
 		{
-			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name))
+			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name) && !(autoName != null && lstInstruments[i].Name == autoName))
 			{
 				continue;
 			}
@@ -2488,7 +2491,7 @@ public class OneLegStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(_name) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -2527,6 +2530,7 @@ public class OneLegStrategy : GInterface3
 			lstInstrument.TicksFast.Clear();
 		}
 		useSlash = SlowSession != null && SlowSession.QuotesSession != null && (SlowSession.QuotesSession as GInterface0).SymbolsList.Exists(Class651.class651_0.method_1);
+		RefreshAutoMapping();
 		if (FastSession.quoteConnectionType == SessionType.MT5)
 		{
 			Task.Run((Action)method_12);
@@ -2676,6 +2680,7 @@ public class OneLegStrategy : GInterface3
 		{
 			MappingList.Add(array[i]);
 		}
+		autoMapBuiltAt = DateTime.MinValue;
 	}
 
 	public void AssignSessions(List<FXSession> SessionsList)

@@ -1,0 +1,472 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using FXCommonObjects;
+
+// TradeLocker price stream: the RSocket-over-WebSocket feed the TradeLocker web terminal uses
+// (wss://bsb.tradelocker.com/rsocket for demo, bsa for live). It needs no login: each symbol is one
+// REQUEST_STREAM on route "quotes.<INFO route id>.<tradableInstrumentId>" (both from the REST
+// instrument list) and every tick arrives as a protobuf PAYLOAD {1: epoch ms, 2: bid, 3: ask}.
+// Symbols the stream cannot serve (route error, stream down) fall back to REST polling.
+public sealed partial class TradeLockerConnector
+{
+	// "stream" (default: stream, polling as fallback), "polling", or a wss:// URL to stream from.
+	public string QuoteFeed = "stream";
+
+	private const int StreamCredit = 100;
+
+	private long pollSlowUntil;
+
+	private int rateLimitedPolls;
+
+	private int rateLimitedWork;
+
+	private double stateEveryMs = 2000.0;
+
+	// Symbol name -> when the stream last priced it. A symbol counts as streamed (and is not polled)
+	// while it got a stream price in the last minute: a wrong route gets no error, only silence.
+	private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> streamQuotedAt = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>(StringComparer.Ordinal);
+
+	private volatile bool streamUp;
+
+	private int streamUrlIndex;
+
+	private bool StreamWanted => !(QuoteFeed ?? string.Empty).Trim().Equals("polling", StringComparison.OrdinalIgnoreCase);
+
+	private bool StreamCovers(string symbol)
+	{
+		return streamUp && streamQuotedAt.TryGetValue(symbol, out DateTime at) && (DateTime.UtcNow - at).TotalSeconds < 60.0;
+	}
+
+	public string QuoteSourceText
+	{
+		get
+		{
+			if (!StreamWanted)
+			{
+				return "polling";
+			}
+			int n = SymbolsList.ToArray().Count(s => s != null && StreamCovers(s.Name));
+			return streamUp ? ("stream (" + n + " symbol" + (n == 1 ? "" : "s") + ")") : "stream down, polling";
+		}
+	}
+
+	private List<string> StreamUrls()
+	{
+		string f = (QuoteFeed ?? string.Empty).Trim();
+		if (f.StartsWith("ws", StringComparison.OrdinalIgnoreCase))
+		{
+			return new List<string> { f };
+		}
+		bool live = BaseUrl.IndexOf("://live.", StringComparison.OrdinalIgnoreCase) >= 0;
+		return live ? new List<string> { "wss://bsa.tradelocker.com/rsocket", "wss://bsb.tradelocker.com/rsocket" } : new List<string> { "wss://bsb.tradelocker.com/rsocket", "wss://bsa.tradelocker.com/rsocket" };
+	}
+
+	private string StreamOrigin()
+	{
+		try
+		{
+			Uri u = new Uri(BaseUrl);
+			return u.Scheme + "://" + u.Host;
+		}
+		catch
+		{
+			return "https://demo.tradelocker.com";
+		}
+	}
+
+	private void StartStream(int gen)
+	{
+		streamUp = false;
+		streamQuotedAt.Clear();
+		pollSlowUntil = 0L;
+		stateEveryMs = 2000.0;
+		if (!StreamWanted)
+		{
+			WriteToLog("Prices: polling (stream switched off in the session settings)");
+			return;
+		}
+		new Thread(() => StreamLoop(gen))
+		{
+			IsBackground = true,
+			Name = "TradeLocker stream"
+		}.Start();
+	}
+
+	private void StreamLoop(int gen)
+	{
+		int backoffMs = 500;
+		int failures = 0;
+		while (gen == generation && StreamWanted)
+		{
+			List<string> urls = StreamUrls();
+			string url = urls[streamUrlIndex % urls.Count];
+			DateTime started = DateTime.Now;
+			bool gotQuotes = false;
+			try
+			{
+				gotQuotes = StreamSession(gen, url);
+			}
+			catch (Exception ex)
+			{
+				if (gen != generation)
+				{
+					break;
+				}
+				if (failures++ < 3 || failures % 20 == 0)
+				{
+					WriteToLog("price stream " + url + ": " + ex.Message + ", polling meanwhile");
+				}
+			}
+			streamUp = false;
+			streamQuotedAt.Clear();
+			if (gen != generation)
+			{
+				break;
+			}
+			if (!gotQuotes && urls.Count > 1)
+			{
+				// Nothing came through: the other host serves the other environment.
+				streamUrlIndex++;
+			}
+			if (gotQuotes && (DateTime.Now - started).TotalSeconds > 30.0)
+			{
+				backoffMs = 500;
+				failures = 0;
+			}
+			Thread.Sleep(backoffMs);
+			backoffMs = Math.Min(15000, backoffMs * 2);
+		}
+		streamUp = false;
+	}
+
+	// One socket's life. True if it delivered at least one quote.
+	private bool StreamSession(int gen, string url)
+	{
+		using (ClientWebSocket ws = new ClientWebSocket())
+		{
+			ws.Options.SetRequestHeader("Origin", StreamOrigin());
+			ws.Options.KeepAliveInterval = TimeSpan.Zero;
+			using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(10.0)))
+			{
+				ws.ConnectAsync(new Uri(url), cts.Token).GetAwaiter().GetResult();
+			}
+			WsSend(ws, Setup());
+			Dictionary<int, string> bySid = new Dictionary<int, string>();
+			Dictionary<string, int> bySymbol = new Dictionary<string, int>(StringComparer.Ordinal);
+			Dictionary<int, int> received = new Dictionary<int, int>();
+			HashSet<string> refused = new HashSet<string>(StringComparer.Ordinal);
+			int nextSid = 1;
+			long quotes = 0;
+			DateTime lastFrame = DateTime.Now;
+			DateTime lastKeepAlive = DateTime.Now;
+			DateTime lastSubscribe = DateTime.MinValue;
+			DateTime firstSubscribe = DateTime.MinValue;
+			byte[] buffer = new byte[64 * 1024];
+			MemoryStream message = new MemoryStream();
+			Task<WebSocketReceiveResult> pendingReceive = null;
+			while (gen == generation && StreamWanted)
+			{
+				// Housekeeping between frames.
+				if ((DateTime.Now - lastSubscribe).TotalMilliseconds >= 1000.0)
+				{
+					lastSubscribe = DateTime.Now;
+					foreach (GClass47 sym in SymbolsList.ToArray())
+					{
+						if (sym == null || bySymbol.ContainsKey(sym.Name) || refused.Contains(sym.Name) || !symbolMap.TryGetValue(sym.Name, out TlInstrument inst) || inst.InfoRoutes.Count == 0)
+						{
+							continue;
+						}
+						int sid = nextSid;
+						nextSid += 2;
+						WsSend(ws, RequestStream(sid, "quotes." + inst.InfoRoutes[0] + "." + inst.Id));
+						bySid[sid] = sym.Name;
+						bySymbol[sym.Name] = sid;
+						received[sid] = 0;
+						if (firstSubscribe == DateTime.MinValue)
+						{
+							firstSubscribe = DateTime.Now;
+						}
+					}
+				}
+				if ((DateTime.Now - lastKeepAlive).TotalSeconds >= 5.0)
+				{
+					lastKeepAlive = DateTime.Now;
+					WsSend(ws, KeepAlive(respond: true));
+				}
+				if ((DateTime.Now - lastFrame).TotalSeconds >= 25.0)
+				{
+					throw new IOException("silent for 25 s");
+				}
+				if (quotes == 0 && firstSubscribe != DateTime.MinValue && (DateTime.Now - firstSubscribe).TotalSeconds >= 20.0)
+				{
+					throw new IOException("no prices 20 s after subscribing");
+				}
+				if (pendingReceive == null)
+				{
+					pendingReceive = ws.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+				}
+				if (!pendingReceive.Wait(250))
+				{
+					continue;
+				}
+				WebSocketReceiveResult r = pendingReceive.GetAwaiter().GetResult();
+				pendingReceive = null;
+				if (r.MessageType == WebSocketMessageType.Close)
+				{
+					throw new IOException("closed by server" + (string.IsNullOrEmpty(r.CloseStatusDescription) ? "" : (": " + r.CloseStatusDescription)));
+				}
+				message.Write(buffer, 0, r.Count);
+				if (!r.EndOfMessage)
+				{
+					continue;
+				}
+				byte[] m = message.ToArray();
+				message.SetLength(0L);
+				lastFrame = DateTime.Now;
+				if (m.Length < 6)
+				{
+					continue;
+				}
+				int streamId = ((m[0] & 0x7F) << 24) | (m[1] << 16) | (m[2] << 8) | m[3];
+				int type = m[4] >> 2;
+				int flags = ((m[4] & 3) << 8) | m[5];
+				switch (type)
+				{
+				case 3:
+					// KEEPALIVE: answer when asked.
+					if ((flags & 0x80) != 0)
+					{
+						WsSend(ws, KeepAlive(respond: false));
+					}
+					break;
+				case 10:
+				{
+					if (!bySid.TryGetValue(streamId, out string name))
+					{
+						break;
+					}
+					int at = 6;
+					if ((flags & 0x100) != 0 && m.Length >= 9)
+					{
+						at = 9 + ((m[6] << 16) | (m[7] << 8) | m[8]);
+					}
+					if (TryDecodeQuote(m, at, out double bid, out double ask))
+					{
+						GClass47 sym = GetSymbolByName(name);
+						if (sym != null)
+						{
+							ApplyQuote(sym, bid, ask, -1.0, -1.0);
+						}
+						if (quotes++ == 0)
+						{
+							WriteToLog("Prices: streaming from " + url);
+						}
+						streamQuotedAt[name] = DateTime.UtcNow;
+						streamUp = true;
+						int n = received[streamId] + 1;
+						if (n >= StreamCredit / 2)
+						{
+							n = 0;
+							WsSend(ws, RequestN(streamId, StreamCredit));
+						}
+						received[streamId] = n;
+					}
+					if ((flags & 0x40) != 0)
+					{
+						// COMPLETE: the server ended this stream; ask again on the next pass.
+						Unsubscribed(streamId, bySid, bySymbol, received);
+					}
+					break;
+				}
+				case 11:
+				{
+					string text = m.Length > 10 ? Encoding.UTF8.GetString(m, 10, m.Length - 10) : string.Empty;
+					if (streamId == 0)
+					{
+						throw new IOException("stream error: " + text);
+					}
+					if (bySid.TryGetValue(streamId, out string name))
+					{
+						refused.Add(name);
+						WriteToLog("price stream refused " + name + " (" + text + "), polling it instead");
+					}
+					Unsubscribed(streamId, bySid, bySymbol, received);
+					break;
+				}
+				}
+			}
+			try
+			{
+				ws.Abort();
+			}
+			catch
+			{
+			}
+			return quotes > 0;
+		}
+	}
+
+	private void Unsubscribed(int sid, Dictionary<int, string> bySid, Dictionary<string, int> bySymbol, Dictionary<int, int> received)
+	{
+		if (bySid.TryGetValue(sid, out string name))
+		{
+			bySid.Remove(sid);
+			bySymbol.Remove(name);
+			received.Remove(sid);
+			streamQuotedAt.TryRemove(name, out DateTime _);
+		}
+	}
+
+	private static void WsSend(ClientWebSocket ws, byte[] frame)
+	{
+		ws.SendAsync(new ArraySegment<byte>(frame), WebSocketMessageType.Binary, endOfMessage: true, CancellationToken.None).GetAwaiter().GetResult();
+	}
+
+	private static byte[] Setup()
+	{
+		byte[] meta = Encoding.ASCII.GetBytes("message/x.rsocket.composite-metadata.v0");
+		byte[] data = Encoding.ASCII.GetBytes("application/x-protobuf");
+		List<byte> b = new List<byte>
+		{
+			0, 0, 0, 0,
+			4, 0,
+			0, 1, 0, 0,
+			0, 0, 0x13, 0x88,
+			0, 0, 0x3A, 0x98,
+			(byte)meta.Length
+		};
+		b.AddRange(meta);
+		b.Add((byte)data.Length);
+		b.AddRange(data);
+		return b.ToArray();
+	}
+
+	// REQUEST_STREAM with composite metadata holding one routing entry and no data.
+	private static byte[] RequestStream(int sid, string route)
+	{
+		byte[] r = Encoding.UTF8.GetBytes(route);
+		int tagLen = 1 + r.Length;
+		int metaLen = 4 + tagLen;
+		List<byte> b = new List<byte>();
+		b.AddRange(BE32(sid));
+		b.Add(0x19);
+		b.Add(0x00);
+		b.AddRange(BE32(StreamCredit));
+		b.Add((byte)(metaLen >> 16));
+		b.Add((byte)(metaLen >> 8));
+		b.Add((byte)metaLen);
+		b.Add(0xFE);
+		b.Add((byte)(tagLen >> 16));
+		b.Add((byte)(tagLen >> 8));
+		b.Add((byte)tagLen);
+		b.Add((byte)r.Length);
+		b.AddRange(r);
+		return b.ToArray();
+	}
+
+	private static byte[] RequestN(int sid, int n)
+	{
+		List<byte> b = new List<byte>();
+		b.AddRange(BE32(sid));
+		b.Add(0x20);
+		b.Add(0x00);
+		b.AddRange(BE32(n));
+		return b.ToArray();
+	}
+
+	private static byte[] KeepAlive(bool respond)
+	{
+		byte[] b = new byte[14];
+		b[4] = 0x0C;
+		b[5] = (byte)(respond ? 0x80 : 0x00);
+		return b;
+	}
+
+	private static byte[] BE32(int v)
+	{
+		return new byte[4]
+		{
+			(byte)(v >> 24),
+			(byte)(v >> 16),
+			(byte)(v >> 8),
+			(byte)v
+		};
+	}
+
+	// Protobuf {1: varint ms, 2: double bid, 3: double ask}; unknown fields are skipped.
+	internal static bool TryDecodeQuote(byte[] m, int at, out double bid, out double ask)
+	{
+		bid = 0.0;
+		ask = 0.0;
+		int i = at;
+		try
+		{
+			while (i < m.Length)
+			{
+				ulong key = Varint(m, ref i);
+				int wire = (int)(key & 7);
+				int field = (int)(key >> 3);
+				switch (wire)
+				{
+				case 0:
+					Varint(m, ref i);
+					break;
+				case 1:
+					if (i + 8 > m.Length)
+					{
+						return false;
+					}
+					if (field == 2)
+					{
+						bid = BitConverter.ToDouble(m, i);
+					}
+					else if (field == 3)
+					{
+						ask = BitConverter.ToDouble(m, i);
+					}
+					i += 8;
+					break;
+				case 2:
+					i += (int)Varint(m, ref i);
+					break;
+				case 5:
+					i += 4;
+					break;
+				default:
+					return false;
+				}
+			}
+		}
+		catch (IndexOutOfRangeException)
+		{
+			return false;
+		}
+		return bid > 0.0 && ask >= bid;
+	}
+
+	private static ulong Varint(byte[] m, ref int i)
+	{
+		ulong v = 0uL;
+		int shift = 0;
+		while (true)
+		{
+			byte x = m[i++];
+			v |= (ulong)(x & 0x7F) << shift;
+			if ((x & 0x80) == 0)
+			{
+				return v;
+			}
+			shift += 7;
+			if (shift > 63)
+			{
+				throw new IndexOutOfRangeException();
+			}
+		}
+	}
+}

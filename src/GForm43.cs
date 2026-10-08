@@ -592,6 +592,8 @@ public sealed partial class GForm43 : Form
 			base.Icon = Class492.smethod_10();
 		}
 		TL_Init();
+		// Symbols tab: tick / digits on several rows at once (columns Active and Digits).
+		GridMultiEdit.Attach(dataGridView_0, (int col) => col == 0 || col == 3);
 	}
 
 	public void method_0()

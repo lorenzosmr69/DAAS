@@ -1040,6 +1040,14 @@ public sealed partial class MainForm : Form
 			timer_0.Enabled = true;
 			TelegramControlStart();
 			CliServerStart();
+		try
+		{
+			SessionsMenu_Init();
+		}
+		catch (Exception ex)
+		{
+			Trace.WriteLine("sessions menu: " + ex);
+		}
 			gForm.Close();
 			if (!bool_0)
 			{
