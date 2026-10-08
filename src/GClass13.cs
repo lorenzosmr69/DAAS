@@ -325,6 +325,27 @@ public static class GClass13
 				{
 					return true;
 				}
+				// Position already closed: MT5's own profit formula (contract size, profit currency
+				// conversion) instead of the name-based estimate below, which fails on indices.
+				if (@class.fxorder_0.ClosePrice > 0.0 && @class.fxorder_0.FillPrice > 0.0 && @class.fxorder_0.Volume > 0.0)
+				{
+					try
+					{
+						// Profit already in account currency: exact from the contract size (the library's
+						// own formula rounds US30 to 106.20 where MT5 books 106.25); else let it convert.
+						double move = (@class.fxorder_0.Side == ordSide.BUY) ? (@class.fxorder_0.ClosePrice - @class.fxorder_0.FillPrice) : (@class.fxorder_0.FillPrice - @class.fxorder_0.ClosePrice);
+						mtapi.mt5.SymbolInfo info = mt5API_.Symbols?.GetInfo(@class.fxorder_0.Symbol);
+						double mt5Profit = (info != null && info.ContractSize > 0.0 && !string.IsNullOrEmpty(info.ProfitCurrency) && string.Equals(info.ProfitCurrency, mt5API_.AccountCurrency, StringComparison.OrdinalIgnoreCase)) ? (move * @class.fxorder_0.Volume * info.ContractSize) : mt5API_.CalculateOrderProfit(@class.fxorder_0.Symbol, @class.fxorder_0.FillPrice, @class.fxorder_0.ClosePrice, @class.fxorder_0.Volume, @class.fxorder_0.Side == ordSide.BUY);
+						if (!double.IsNaN(mt5Profit) && !double.IsInfinity(mt5Profit))
+						{
+							@class.fxorder_0.Profit = Math.Round(mt5Profit, 2);
+							return true;
+						}
+					}
+					catch (Exception)
+					{
+					}
+				}
 			}
 			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 			{

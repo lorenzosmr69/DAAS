@@ -90,6 +90,7 @@
     <EmbeddedResource Include="DAAS_lang_RU.txt" LogicalName="DAAS.Translations.DAAS_lang_RU.txt" />
     <EmbeddedResource Include="daas_strings.dat" LogicalName="daas_strings.dat" />
     <EmbeddedResource Include="typemap.dat" LogicalName="typemap.dat" />
+    <EmbeddedResource Include="pfix_fields.txt" LogicalName="pfix_fields.txt" />
     <EmbeddedResource Include="res_weird_0.bin" LogicalName="  ​           " />
     <EmbeddedResource Include="86fa440c00d941d2a739675784ddfa3c" LogicalName="86fa440c00d941d2a739675784ddfa3c" />
     <EmbeddedResource Include="a6b69d0f017a4d34d22ab668e8f70c2b" LogicalName="a6b69d0f017a4d34d22ab668e8f70c2b" />

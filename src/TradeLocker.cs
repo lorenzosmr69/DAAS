@@ -55,6 +55,8 @@ public sealed partial class TradeLockerConnector : GInterface0
 		public bool Placed;
 		public bool Done;
 		public DateTime PositionGoneAt = DateTime.MinValue;
+
+		public bool ReportChecked;
 	}
 
 	private sealed class TlPosition
@@ -740,6 +742,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			SetStatus(ConnectionStatus.CONNECTED);
 			WriteToLog("Connected");
 			StartStream(gen);
+			StartPush(gen);
 			new Thread(() => QuoteLoop(gen))
 			{
 				IsBackground = true,
@@ -1261,6 +1264,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			p.OrderId = orderId;
 			p.Placed = true;
 			WriteToLog("Order " + p.ClientId + " placed, TradeLocker order " + orderId + " (" + (NowMs() - p.SentMs) + " ms)");
+			CheckEarlyPush(p);
 		}
 		catch (Exception ex)
 		{
@@ -1343,28 +1347,39 @@ public sealed partial class TradeLockerConnector : GInterface0
 
 	private void PlaceClose(TlPending p, int gen)
 	{
-		try
+		// A close is never handed back to the strategy because of a rate limit: retried here.
+		for (int attempt = 0; ; attempt++)
 		{
-			// /trade/config has no rate limit for closing; don't delay it behind another bucket.
-			Send(HttpMethod.Delete, "/trade/positions/" + p.PositionId, new JObject { ["qty"] = Num(p.Qty) }, null);
-			p.Placed = true;
-			WriteToLog("Close " + p.ClientId + " accepted (" + (NowMs() - p.SentMs) + " ms)");
-		}
-		catch (Exception ex)
-		{
-			if (gen != generation)
+			try
 			{
-				return;
-			}
-			// Already closed (e.g. by the broker's stop loss): the work loop finds the closing fill.
-			if (ex is TlHttpException h && (h.Code == 404 || h.Code == 400) && positions.All(x => x.Id != p.PositionId))
-			{
-				WriteToLog("Close " + p.ClientId + ": position " + p.PositionId + " no longer open (" + ex.Message + ")");
+				// /trade/config has no rate limit for closing; don't delay it behind another bucket.
+				Send(HttpMethod.Delete, "/trade/positions/" + p.PositionId, new JObject { ["qty"] = Num(p.Qty) }, null);
 				p.Placed = true;
+				WriteToLog("Close " + p.ClientId + " accepted (" + (NowMs() - p.SentMs) + " ms" + (attempt > 0 ? (", after " + attempt + " rate-limited tries") : string.Empty) + ")");
 				return;
 			}
-			WriteToLog("Close " + p.ClientId + " failed: " + ex.Message);
-			Reject(p, ex.Message);
+			catch (Exception ex)
+			{
+				if (gen != generation)
+				{
+					return;
+				}
+				if (ex is TlHttpException rl && rl.Code == 429 && attempt < 8)
+				{
+					Thread.Sleep(150 * (attempt + 1));
+					continue;
+				}
+				// Already closed (e.g. by the broker, or a close that went through): find how it closed.
+				if ((ex is TlHttpException h && (h.Code == 404 || h.Code == 400)) || ex.Message.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					WriteToLog("Close " + p.ClientId + ": position " + p.PositionId + " is no longer open (" + ex.Message + "), looking up how it closed");
+					p.Placed = true;
+					return;
+				}
+				WriteToLog("Close " + p.ClientId + " failed: " + ex.Message);
+				Reject(p, ex.Message);
+				return;
+			}
 		}
 	}
 
@@ -1404,7 +1419,9 @@ public sealed partial class TradeLockerConnector : GInterface0
 		Raise(f);
 	}
 
-	private void Filled(TlPending p, string positionId, double price, double qty)
+	// profit: realized gross P/L of a close in account currency (NaN = unknown; the strategy then
+	// estimates it); commission: negative, the position's total.
+	private void Filled(TlPending p, string positionId, double price, double qty, string via = "poll", double profit = double.NaN, double commission = 0.0)
 	{
 		lock (pending)
 		{
@@ -1434,7 +1451,13 @@ public sealed partial class TradeLockerConnector : GInterface0
 		f.RealStopLoss = p.Order.RealStopLoss;
 		f.RealTakeProfit = p.Order.RealTakeProfit;
 		f.CreationDate = DateTime.Now;
-		WriteToLog((p.Close ? "Closed " : "Filled ") + p.ClientId + " " + p.Side + " " + Num(lots) + " " + f.Symbol + " @ " + Num(price) + " position " + positionId + " (" + (NowMs() - p.SentMs) + " ms)");
+		if (!double.IsNaN(profit))
+		{
+			// The strategy books Profit + Comission; a 0.00 profit would make it estimate instead.
+			f.Profit = (profit == 0.0) ? 1E-09 : profit;
+			f.Comission = commission;
+		}
+		WriteToLog((p.Close ? "Closed " : "Filled ") + p.ClientId + " " + p.Side + " " + Num(lots) + " " + f.Symbol + " @ " + Num(price) + " position " + positionId + (double.IsNaN(profit) ? string.Empty : (" P/L " + Num(Math.Round(profit, 2)) + " commission " + Num(Math.Round(commission, 2)))) + " (" + (NowMs() - p.SentMs) + " ms, " + via + ")");
 		Raise(f);
 	}
 
@@ -1462,16 +1485,19 @@ public sealed partial class TradeLockerConnector : GInterface0
 			try
 			{
 				TlPending[] open;
+				// With the push channel up, fills arrive pushed; polling only backs up what is late.
+				bool push = pushUp;
+				long now = NowMs();
 				lock (pending)
 				{
-					open = pending.Where(x => x.Placed && !x.Done).ToArray();
+					open = pending.Where(x => x.Placed && !x.Done && (!push || now - x.SentMs > 2500L)).ToArray();
 				}
-				if (open.Length > 0 && (DateTime.Now - lastHistory).TotalMilliseconds >= 150.0)
+				if (open.Length > 0 && (DateTime.Now - lastHistory).TotalMilliseconds >= (push ? 1000.0 : 150.0))
 				{
 					lastHistory = DateTime.Now;
 					Confirm(open);
 				}
-				else if ((DateTime.Now - lastState).TotalMilliseconds >= stateEveryMs)
+				else if ((DateTime.Now - lastState).TotalMilliseconds >= (push ? 30000.0 : stateEveryMs))
 				{
 					lastState = DateTime.Now;
 					RefreshAccountState();
@@ -1609,7 +1635,16 @@ public sealed partial class TradeLockerConnector : GInterface0
 			JToken closeRow = rows.Where(x => S(Cell(x, c, "positionId")) == p.PositionId && S(Cell(x, c, "side")).Equals(p.Side, StringComparison.OrdinalIgnoreCase) && L(Cell(x, c, "createdDate")) >= p.SentMs - 3000L && D(Cell(x, c, "filledQty")) > 0.0).OrderByDescending(x => L(Cell(x, c, "createdDate"))).FirstOrDefault();
 			if (closeRow != null)
 			{
-				Filled(p, p.PositionId, D(Cell(closeRow, c, "avgPrice")), D(Cell(closeRow, c, "filledQty")));
+				// The order history has no P/L: take it from the closed positions report when listed.
+				double[] rep = ClosedPositionReport(p.PositionId);
+				if (rep != null)
+				{
+					Filled(p, p.PositionId, D(Cell(closeRow, c, "avgPrice")), D(Cell(closeRow, c, "filledQty")), "poll", rep[1] + rep[3], rep[2]);
+				}
+				else
+				{
+					Filled(p, p.PositionId, D(Cell(closeRow, c, "avgPrice")), D(Cell(closeRow, c, "filledQty")));
+				}
 				continue;
 			}
 			// No closing order in the history: rely on the position list.
@@ -1624,7 +1659,18 @@ public sealed partial class TradeLockerConnector : GInterface0
 				{
 					p.PositionGoneAt = DateTime.Now;
 				}
-				else if ((DateTime.Now - p.PositionGoneAt).TotalSeconds > 3.0)
+				else if ((DateTime.Now - p.PositionGoneAt).TotalSeconds > 1.5 && !p.ReportChecked)
+				{
+					// TradeLocker's closed-positions report has the real close price and P/L.
+					p.ReportChecked = true;
+					double[] rep = ClosedPositionReport(p.PositionId);
+					if (rep != null && rep[0] > 0.0)
+					{
+						WriteToLog("Close " + p.ClientId + ": position " + p.PositionId + " found in the closed positions report");
+						Filled(p, p.PositionId, rep[0], p.Qty, "report", rep[1] + rep[3], rep[2]);
+					}
+				}
+				else if ((DateTime.Now - p.PositionGoneAt).TotalSeconds > 3.0 && !p.Done)
 				{
 					GClass47 sym = GetSymbolByName(p.Order.Symbol);
 					double px = (sym == null) ? p.Order.RequestedPrice : (p.Side == "sell" ? sym.double_4 : sym.double_5);
