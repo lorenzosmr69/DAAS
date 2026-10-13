@@ -11,6 +11,12 @@ they also work while DAAS is closed.
   daas stopall                        stop every running strategy
   daas sessions                       broker/feed connections
   daas connect|disconnect SESSION     like the app's Connect / Disconnect
+  daas session-add NAME --host H --port P --user U --sender-comp C --target-comp C [--ssl]
+        [--sender-sub QUOTE] [--target-sub QUOTE] [--account A] [--provider CTRADER]
+        [--connect-on-startup] [--symbol ID:NAME:DIGITS ...]   add a FIX price session
+        (password from env DAAS_SESSION_PASSWORD, else prompted; never a command-line argument)
+  daas session-remove NAME [-y]       remove a disconnected session no strategy uses
+  daas session-symbol-add SESSION ID SYMBOL DIGITS / session-symbol-remove SESSION SYMBOL
   daas exit                           close DAAS normally (saves state; confirms)
   daas settings STRATEGY [--item X]   list settings (per-instrument with --item)
   daas set STRATEGY SETTING VALUE     change a setting (strategy must be stopped, except
@@ -404,6 +410,54 @@ def cmd_create(args):
     if r.get("lab"):
         lab.journal_add(daas_home(), "new", r["label"], parent=None, changes={}, note="created from scratch as " + r["type"])
     out(args, r, r["message"] + "\nSession settings: " + ", ".join(r["sessions"]))
+
+
+def cmd_session_add(args):
+    symbols = []
+    for spec in args.symbol:
+        parts = spec.split(":")
+        if len(parts) != 3 or not parts[1]:
+            die("bad --symbol '%s' (want ID:NAME:DIGITS)" % spec)
+        try:
+            symbols.append({"id": int(parts[0]), "name": parts[1], "digits": int(parts[2])})
+        except ValueError:
+            die("bad --symbol '%s' (ID and DIGITS must be integers)" % spec)
+    password = os.environ.get("DAAS_SESSION_PASSWORD")
+    if not password:
+        import getpass
+        password = getpass.getpass("FIX password for %s: " % args.name)
+    r = call("session-add", name=args.name, host=args.host, port=args.port, ssl=args.ssl, user=args.user,
+             password=password, sender_comp=args.sender_comp, sender_sub=args.sender_sub,
+             target_comp=args.target_comp, target_sub=args.target_sub, account=args.account,
+             provider=args.provider, connect_on_startup=args.connect_on_startup, symbols=symbols or None)
+    r.pop("password", None)
+    out(args, r, "Added session '%s' (%s %s:%s%s), %d symbol(s). Connect with: daas connect %s"
+        % (r["name"], r["provider"], r["host"], r["port"], " ssl" if r["ssl"] else "", len(r["symbols"]), r["name"]))
+
+
+def cmd_session_remove(args):
+    if not args.yes:
+        if not sys.stdin.isatty():
+            die("Remove session %s? - refusing without a terminal; pass -y" % args.name)
+        if input("Remove session %s? [y/N] " % args.name).strip().lower() not in ("y", "yes"):
+            die("cancelled", 1)
+    r = call("session-remove", name=args.name)
+    out(args, r, "Removed session '%s'" % r["removed"])
+
+
+def session_symbols_text(r):
+    rows = [[s["id"], s["name"], s["digits"]] for s in r["symbols"]]
+    return "%s now has %d symbol(s)\n%s" % (r["session"], len(rows), table(rows, ["Id", "Symbol", "Digits"]) if rows else "(none)")
+
+
+def cmd_session_symbol_add(args):
+    r = call("session-symbol-add", session=args.session, id=args.id, name=args.symbol, digits=args.digits)
+    out(args, r, session_symbols_text(r))
+
+
+def cmd_session_symbol_remove(args):
+    r = call("session-symbol-remove", session=args.session, symbol=args.symbol)
+    out(args, r, session_symbols_text(r))
 
 
 def cmd_symbols(args):
@@ -1297,6 +1351,32 @@ def main():
     sp.add_argument("session")
     sp.add_argument("--filter", "-f", help="only names containing this text")
     sp.add_argument("--limit", "-n", type=int, default=0, help="at most N per side")
+    sp = add("session-add", cmd_session_add, "add a FIX price session (password: env DAAS_SESSION_PASSWORD or prompt)")
+    sp.add_argument("name")
+    sp.add_argument("--host", required=True)
+    sp.add_argument("--port", type=int, required=True)
+    sp.add_argument("--ssl", action="store_true")
+    sp.add_argument("--user", required=True)
+    sp.add_argument("--sender-comp", required=True)
+    sp.add_argument("--sender-sub", default="QUOTE")
+    sp.add_argument("--target-comp", required=True)
+    sp.add_argument("--target-sub", default="QUOTE")
+    sp.add_argument("--account", default="")
+    sp.add_argument("--provider", default="CTRADER", help="FIX provider (default CTRADER)")
+    sp.add_argument("--connect-on-startup", action="store_true")
+    sp.add_argument("--symbol", action="append", default=[], metavar="ID:NAME:DIGITS",
+                    help="symbol to add (repeatable)")
+    sp = add("session-remove", cmd_session_remove, "remove a session (disconnected, used by no strategy)")
+    sp.add_argument("name")
+    sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+    sp = add("session-symbol-add", cmd_session_symbol_add, "add a symbol to a FIX session (disconnected)")
+    sp.add_argument("session")
+    sp.add_argument("id", type=int)
+    sp.add_argument("symbol")
+    sp.add_argument("digits", type=int)
+    sp = add("session-symbol-remove", cmd_session_symbol_remove, "remove a symbol (name or id) from a FIX session")
+    sp.add_argument("session")
+    sp.add_argument("symbol")
     sp = add("add-item", cmd_add_item, "add an instrument / pair / ring: daas add-item NAME SYMBOL... [K=V ...]")
     sp.add_argument("strategy")
     sp.add_argument("symbols", nargs="+", help="symbol(s), as many as the type needs (see: daas types)")

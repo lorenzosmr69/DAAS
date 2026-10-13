@@ -83,6 +83,14 @@ public sealed partial class MainForm
 			return Cli_Types();
 		case "create":
 			return Cli_Create(req);
+		case "session-add":
+			return Cli_SessionAdd(req);
+		case "session-remove":
+			return Cli_SessionRemove(req);
+		case "session-symbol-add":
+			return Cli_SessionSymbolAdd(req);
+		case "session-symbol-remove":
+			return Cli_SessionSymbolRemove(req);
 		case "symbols":
 			return Cli_Symbols((string)req["session"], (string)req["filter"], (int?)req["limit"] ?? 0);
 		case "exit":
