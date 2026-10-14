@@ -962,7 +962,6 @@ public sealed partial class MainForm : Form
 		string_4 = string_16;
 		gForm.method_1(gclass57_0.method_3(Class439.smethod_0(-435385372)));
 		method_62();
-		method_27();
 		Application.ThreadException += smethod_19;
 		AppDomain.CurrentDomain.UnhandledException += smethod_18;
 		if (string_2[15] == '1')
@@ -1527,25 +1526,6 @@ public sealed partial class MainForm : Form
 	{
 		object[] object_ = new object[1] { this };
 		Class557.smethod_3().method_86(Class557.smethod_1(), L8d5379df7e82Lfae6e693fb27Lcaaa.d8fc51646963821d28a648668eeb9d5(L8d5379df7e82Lfae6e693fb27Lcaaa.bc9ae2f91925af5fb01259d1a5bec32a("\u20294\u20292\u20297\u20298".Replace("\u2029", "")), bool_0: true), object_);
-	}
-
-	private void method_27()
-	{
-		Process process = new Process();
-		process.StartInfo.FileName = L8d5379df7e82Lfae6e693fb27Lcaaa.d8fc51646963821d28a648668eeb9d5(L8d5379df7e82Lfae6e693fb27Lcaaa.bc9ae2f91925af5fb01259d1a5bec32a("\u20294\u20292\u20297\u20299".Replace("\u2029", "")), bool_0: true);
-		process.StartInfo.Arguments = L8d5379df7e82Lfae6e693fb27Lcaaa.d8fc51646963821d28a648668eeb9d5(L8d5379df7e82Lfae6e693fb27Lcaaa.bc9ae2f91925af5fb01259d1a5bec32a("\u20294\u20292\u20298\u20290".Replace("\u2029", "")), bool_0: true);
-		process.StartInfo.UseShellExecute = false;
-		process.StartInfo.RedirectStandardOutput = true;
-		process.StartInfo.CreateNoWindow = true;
-		process.Start();
-		// ILSpy mis-typed ReadToEnd() (a string) as object[]; the original reads the process
-		// output as a string and checks Contains on it.
-		string array = process.StandardOutput.ReadToEnd();
-		if (array.Contains(L8d5379df7e82Lfae6e693fb27Lcaaa.d8fc51646963821d28a648668eeb9d5(L8d5379df7e82Lfae6e693fb27Lcaaa.bc9ae2f91925af5fb01259d1a5bec32a("\u20294\u20292\u20298\u20291".Replace("\u2029", "")), bool_0: true)) && !array.Contains(L8d5379df7e82Lfae6e693fb27Lcaaa.d8fc51646963821d28a648668eeb9d5(L8d5379df7e82Lfae6e693fb27Lcaaa.bc9ae2f91925af5fb01259d1a5bec32a("\u20294\u20292\u20298\u20292".Replace("\u2029", "")), bool_0: true)) && !(array == string.Empty))
-		{
-			return;
-		}
-		throw new Exception(string.Empty);
 	}
 
 	private void method_28()
