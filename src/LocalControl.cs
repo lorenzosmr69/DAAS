@@ -138,6 +138,11 @@ internal sealed class LocalControl
 		try
 		{
 			string cmd = ((string)request["cmd"] ?? string.Empty).ToLowerInvariant();
+			if (cmd == "update")
+			{
+				// Network and waiting: runs on this pipe thread; MainForm.Cli_Update invokes the UI for state.
+				return f.Cli_Update(request);
+			}
 			if (cmd == "account" || cmd == "positions" || cmd == "history" || cmd == "tg")
 			{
 				// These talk to broker servers: only the snapshot runs on the UI thread.

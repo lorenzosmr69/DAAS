@@ -15,6 +15,6 @@ using System.Runtime.Versioning;
 [assembly: AssemblyDescription("DAAS by @MelodyTrady")]
 // NOTE: AssemblyVersion/AssemblyFileVersion MUST stay 1.71.0.x — the app's persisted
 // state (registry) references the type "DAAS, Version=1.71.0.0"; lowering it re-breaks
-// strategy/session loading. The *displayed* version is "v1.0" (set in the UI only).
-[assembly: AssemblyInformationalVersion("1.0")]
+// strategy/session loading. The *displayed* version is AssemblyInformationalVersion below: the single source of truth
+[assembly: AssemblyInformationalVersion("1.1")]
 [assembly: AssemblyVersion("1.71.0.0")]

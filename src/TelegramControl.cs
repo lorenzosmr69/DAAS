@@ -169,6 +169,25 @@ internal sealed class TelegramControl
 		}
 	}
 
+	// Same as above for a full view (HTML text and buttons).
+	public void Notify(TelegramView view, IEnumerable<long> fallbackChats = null)
+	{
+		if (view == null || string.IsNullOrWhiteSpace(view.Text))
+		{
+			return;
+		}
+		List<long> chats = new List<long>(allowed);
+		if (chats.Count == 0 && fallbackChats != null)
+		{
+			chats.AddRange(fallbackChats);
+		}
+		foreach (long c in chats)
+		{
+			long chat = c;
+			Task.Run(() => TrySendAsync(chat, view));
+		}
+	}
+
 	private void Run()
 	{
 		try
@@ -194,7 +213,7 @@ internal sealed class TelegramControl
 		{
 			try
 			{
-				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady is online.", MainForm.Telegram_MenuKeyboard()));
+				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady v" + MainForm.AppVersion + " is online.", MainForm.Telegram_MenuKeyboard()));
 				TelegramView home = Dispatch(() => mainForm_0.Telegram_Handle(c, "/status"));
 				if (home != null)
 				{

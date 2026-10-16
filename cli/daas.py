@@ -18,6 +18,8 @@ they also work while DAAS is closed.
   daas session-remove NAME [-y]       remove a disconnected session no strategy uses
   daas session-symbol-add SESSION ID SYMBOL DIGITS / session-symbol-remove SESSION SYMBOL
   daas exit                           close DAAS normally (saves state; confirms)
+  daas update [--check|--apply]       version / look for / install a DAAS release (needs all strategies
+                                      stopped and flat; DAAS closes, is replaced and restarts, ~1 min)
   daas settings STRATEGY [--item X]   list settings (per-instrument with --item)
   daas set STRATEGY SETTING VALUE     change a setting (strategy must be stopped, except
                                       enabled/autorun), saved to the registry like the app
@@ -274,7 +276,7 @@ def result_text(r):
 
 def cmd_ping(args):
     p = call("ping")
-    out(args, p, kv([("App", p["title"]), ("PID", p["pid"]), ("Started", p["started"]),
+    out(args, p, kv([("App", p["title"]), ("Version", p.get("version", "")), ("PID", p["pid"]), ("Started", p["started"]),
                      ("Folder", p["base_dir"]), ("Strategies", p["strategies"]),
                      ("Sessions", p["sessions"]), ("Telegram", p["telegram"]), ("DAAS time", p["time"])]))
 
@@ -789,6 +791,44 @@ def cmd_exit(args):
     r = call("exit")
     out(args, r, r["message"] + ". After starting it again, sessions without 'connect on startup' and "
                                "strategies without auto-start need 'daas connect' / 'daas start'.")
+
+
+def update_text(d):
+    rows = [("Current", "v" + d["current"]),
+            ("Latest", ("v" + d["latest"]) if d.get("latest") else "(no release found)"),
+            ("Update available", "yes" if d["available"] else "no"),
+            ("Last check", d.get("last_check") or "never")]
+    if d.get("last_error"):
+        rows.append(("Last check failed", d["last_error"]))
+    if d.get("url") and d["available"]:
+        rows.append(("Release", d["url"]))
+    parts = [kv(rows)]
+    if d["available"] and d.get("notes"):
+        parts += ["", "Release notes:", d["notes"]]
+    if d["available"] and d.get("blockers"):
+        parts += ["", paint("Cannot update yet - stop these first:", "33")] + ["  " + b for b in d["blockers"]]
+    parts += ["", d["message"]]
+    return "\n".join(parts)
+
+
+def cmd_update(args):
+    """daas update [--check | --apply]: GitHub release self-update (apply closes and restarts DAAS)."""
+    if args.apply:
+        d = call("update", action="check", timeout=60)
+        if not d["available"]:
+            out(args, d, update_text(d))
+            return
+        if d["blockers"]:
+            out(args, d, update_text(d))
+            sys.exit(1)
+        confirm(args, "Update DAAS v%s -> v%s? DAAS closes and restarts (about a minute); strategies stay "
+                      "stopped and sessions must be reconnected." % (d["current"], d["latest"]))
+        # The download happens inside this call: allow minutes, unlike the other commands.
+        r = call("update", action="apply", timeout=660)
+        out(args, r, r["message"])
+        return
+    d = call("update", action="check" if args.check else "status", timeout=60 if args.check else 30)
+    out(args, d, update_text(d))
 
 
 def resolve_label(name):
@@ -1396,6 +1436,11 @@ def main():
     sp.add_argument("--lab", action="store_true", help="create as a lab strategy")
 
     sp = add("exit", cmd_exit, "close DAAS normally (saves everything; confirms)")
+    sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
+    sp = add("update", cmd_update, "DAAS update from GitHub releases: status, --check, --apply (restarts DAAS)")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--check", action="store_true", help="look for a new release now")
+    g.add_argument("--apply", action="store_true", help="download, verify and install it (DAAS closes and restarts)")
     sp.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
     add("connect", cmd_connect, "connect a session (like the app's Connect)").add_argument("session")
     add("disconnect", cmd_connect, "disconnect a session").add_argument("session")

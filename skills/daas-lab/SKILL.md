@@ -19,7 +19,7 @@ iterations (1-2 h is right: a variant needs 20+ closed trades before it can be j
    `Demo`, stop and report. Don't edit `lab_config.json` (limits: variant count, max lots,
    allowed sessions) - DAAS enforces it; if a limit blocks a good experiment, say so in the report.
 3. If `daas ping` fails (exit code 2), report it and stop. Never start, kill, restart or
-   `daas exit` DAAS or MT5, and never `daas disconnect`. If a session a lab strategy needs is
+   `daas exit` / `daas update --apply` DAAS or MT5, and never `daas disconnect`. If a session a lab strategy needs is
    disconnected, `daas connect <session>` once and check again next iteration.
 4. **One change per variant** (or one deliberate pair), each with a written hypothesis (`--note`).
    Never repeat an experiment the journal shows already failed, unless you say why.

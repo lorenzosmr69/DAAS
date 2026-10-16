@@ -989,10 +989,10 @@ public sealed partial class MainForm : Form
 		if (bool_0)
 		{
 		}
-		// Rebranded title (owner/licensee shown as MelodyTrady). Displayed version is v1.0;
-		// the real assembly version stays 1.71.0.0 for state compatibility. string_16 (the
+		// Rebranded title (owner/licensee shown as MelodyTrady). The displayed version is the assembly's
+		// AssemblyInformationalVersion (AppVersion); the real assembly version stays 1.71.0.0 for state compatibility. string_16 (the
 		// decrypted licence name) is intentionally NOT shown — it is also the registry path key.
-		Text = "DAAS by @MelodyTrady v1.0";
+		Text = "DAAS by @MelodyTrady v" + AppVersion;
 		gclass32_0 = new GClass32();
 		gclass32_0.method_1(string_3 + Class439.smethod_0(-435385484));
 		if (gclass32_0.string_0 != string.Empty)
@@ -1046,6 +1046,14 @@ public sealed partial class MainForm : Form
 		catch (Exception ex)
 		{
 			Trace.WriteLine("sessions menu: " + ex);
+		}
+		try
+		{
+			Update_Init();
+		}
+		catch (Exception ex)
+		{
+			Trace.WriteLine("update: " + ex);
 		}
 			gForm.Close();
 			if (!bool_0)

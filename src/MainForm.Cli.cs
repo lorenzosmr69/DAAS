@@ -204,6 +204,7 @@ public sealed partial class MainForm
 		return new JObject(
 			new JProperty("app", "DAAS by @MelodyTrady"),
 			new JProperty("title", Text),
+			new JProperty("version", AppVersion),
 			new JProperty("pid", p.Id),
 			new JProperty("started", p.StartTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)),
 			new JProperty("base_dir", AppDomain.CurrentDomain.BaseDirectory),

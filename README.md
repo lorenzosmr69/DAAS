@@ -28,6 +28,35 @@ Requires the .NET SDK 8 or newer (`dotnet`). No Visual Studio needed.
 `out\DAAS.exe` runs from a DAAS installation folder (it needs the connector DLLs, `daas.lic`
 and the rest of the original runtime files next to it).
 
+## Updates
+
+DAAS updates itself from GitHub releases of `faustodimarco/DAAS-releases`. The displayed version is
+`AssemblyInformationalVersion` in `src/Properties/AssemblyInfo.cs` (`AssemblyVersion` must stay
+1.71.0.0). A running DAAS checks for a newer release a minute after start and then every 4 hours;
+a newer one turns the **Check for updates** menu item into a bold green **Update to vX** and sends
+the notes to Telegram with an *Update now* button (`/update` shows it any time, `daas update` from
+the command line).
+
+Applying an update (menu, Telegram *Update now* → *Yes, update*, or `daas update --apply`) is refused
+while any strategy is running or has open orders. DAAS downloads `DAAS-update.zip` into
+`Updates\v<ver>\`, checks its sha256 against the `sha256:` line of the release notes, closes
+normally (saving everything) and the helper `Updates\apply.ps1` waits for it to exit, backs up
+`DAAS.exe` as `DAAS.exe.bak-before-v<ver>`, copies the package's files over the installation
+(never `telegram_config.json`, `lab_config.json`, `daas.lic`, `*.bak*`, or anything under `Logs`,
+`Deals`, `Lab`, `Backups`, `Setups`, `Updates`; the old `DAAS.exe` is restored if a copy fails) and
+starts DAAS again. Strategies stay stopped and sessions need reconnecting afterwards; Telegram
+reports the result. The step-by-step log is `Updates\update.log`. DAAS is never killed by the update.
+
+To publish a release: bump `AssemblyInformationalVersion`, then
+
+```powershell
+.\release.ps1 -Notes "What changed"     # or -NotesFile notes.md; -Draft to review on GitHub first
+```
+
+It builds `out\DAAS.exe`, zips it (`DAAS.exe` at the root) as `out\release\DAAS-update.zip`, creates
+release `v<version>` with the zip and its sha256 in the notes (needs the GitHub CLI `gh`, logged in),
+and tags the local repository (nothing is pushed).
+
 ## Layout
 
 | Path | What |
@@ -37,6 +66,7 @@ and the rest of the original runtime files next to it).
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
+| `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
@@ -57,6 +87,9 @@ closed today and over 7 days; open positions with live P/L and the strategy that
 (matched by order comment); closed trades for today / 7 / 30 days with win rate, profit factor,
 per-strategy net and deposits. Server calls run on the bot's thread, never on the UI thread
 (`MainForm.Account.cs`). `daas tg TEXT` previews any bot answer locally without sending it.
+
+`/update` checks for / installs a DAAS update (see *Updates*); a new release is also announced
+there by itself, with an *Update now* button.
 
 ## TradeLocker
 
@@ -95,6 +128,7 @@ daas deals NAME [--days N|--all]    closed orders recorded by DAAS
 daas watch                          live status
 daas account | positions            broker account / open positions (DAAS's MT5 connection)
 daas history [--days N|--since T]   closed trades at the broker, summary per strategy
+daas update [--check|--apply]       version / look for / install a DAAS release (see Updates)
 ```
 
 `--json` on every command. `logs` and `deals` read the files in the DAAS folder and also work

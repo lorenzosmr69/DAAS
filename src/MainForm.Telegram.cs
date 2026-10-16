@@ -137,11 +137,28 @@ public sealed partial class MainForm
 	{
 		try
 		{
-			telegramControl_0?.Notify(text, (gclass32_0 != null && gclass32_0.long_0 != 0L) ? new long[1] { gclass32_0.long_0 } : null);
+			telegramControl_0?.Notify(text, Telegram_AlertFallback());
 		}
 		catch
 		{
 		}
+	}
+
+	// Same recipients as Telegram_SendAlert, for a full view (HTML text and buttons).
+	internal void Telegram_SendView(TelegramView view)
+	{
+		try
+		{
+			telegramControl_0?.Notify(view, Telegram_AlertFallback());
+		}
+		catch
+		{
+		}
+	}
+
+	private long[] Telegram_AlertFallback()
+	{
+		return (gclass32_0 != null && gclass32_0.long_0 != 0L) ? new long[1] { gclass32_0.long_0 } : null;
 	}
 
 	private const string MenuDashboard = "📊 Dashboard";
@@ -205,6 +222,10 @@ public sealed partial class MainForm
 		{
 			return Telegram_StopAllConfirmView();
 		}
+		if (cmd == "/update")
+		{
+			return Update_View();
+		}
 		if (text == MenuHelp || cmd == "/help")
 		{
 			return new TelegramView(Telegram_Help(), Telegram_MenuKeyboard());
@@ -233,6 +254,11 @@ public sealed partial class MainForm
 			TelegramView home = Telegram_HomeView();
 			home.Toast = Telegram_StopAll();
 			return home;
+		}
+		TelegramView update = Update_TgCallback(action);
+		if (update != null)
+		{
+			return update;
 		}
 		TelegramView account = Acct_TgRoute(action, key);
 		if (account != null)
@@ -565,7 +591,8 @@ public sealed partial class MainForm
 			"/stopall — stop all strategies\n" +
 			"/settings — edit strategy settings\n" +
 			"/flatten <label> — close all positions of a strategy\n" +
-			"/set <label> <property> <value> — change a setting (live)";
+			"/set <label> <property> <value> — change a setting (live)\n" +
+			"/update — check for / install a DAAS update";
 	}
 
 	private string Telegram_Status()
