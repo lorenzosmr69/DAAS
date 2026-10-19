@@ -43,6 +43,7 @@ internal static class Pfix
 	public const short TradableInstrumentId = 655;
 	public const short AccessToken = 681;
 	public const short ProjectedBalance = 895;
+	public const short StrategyId = 912;
 
 	public const short CodeAccountStatus = 14;
 	public const short CodeOpenPosition = 17;

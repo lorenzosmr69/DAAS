@@ -12,7 +12,8 @@ using FXCommonObjects;
 // (wss://bsb.tradelocker.com/rsocket for demo, bsa for live). It needs no login: each symbol is one
 // REQUEST_STREAM on route "quotes.<INFO route id>.<tradableInstrumentId>" (both from the REST
 // instrument list) and every tick arrives as a protobuf PAYLOAD {1: epoch ms, 2: bid, 3: ask}.
-// Symbols the stream cannot serve (route error, stream down) fall back to REST polling.
+// Symbols the stream cannot serve (route error, stream down) fall back to REST polling; subscribed symbols
+// that merely stay silent (closed market) are polled only every SilentPollMs as a safety net.
 public sealed partial class TradeLockerConnector
 {
 	// "stream" (default: stream, polling as fallback), "polling", or a wss:// URL to stream from.
@@ -34,6 +35,19 @@ public sealed partial class TradeLockerConnector
 
 	private volatile bool streamUp;
 
+	// True while the stream socket is connected (set before the first price arrives, so a closed market
+	// that stays silent does not look like a dead stream).
+	private volatile bool streamSocketUp;
+
+	// Symbols the live session has subscribed and the server has not refused (route error / COMPLETE).
+	private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> streamSubscribed = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+
+	// The host that delivered prices in this connection: it is the right one even when the market is quiet.
+	private volatile string streamGoodUrl;
+
+	// A subscribed symbol that stays silent (closed market) is only polled this often.
+	private const int SilentPollMs = 15000;
+
 	private int streamUrlIndex;
 
 	private bool StreamWanted => !(QuoteFeed ?? string.Empty).Trim().Equals("polling", StringComparison.OrdinalIgnoreCase);
@@ -41,6 +55,33 @@ public sealed partial class TradeLockerConnector
 	private bool StreamCovers(string symbol)
 	{
 		return streamUp && streamQuotedAt.TryGetValue(symbol, out DateTime at) && (DateTime.UtcNow - at).TotalSeconds < 60.0;
+	}
+
+	// The stream socket is up and the symbol is subscribed without a route error, but it has been silent
+	// for a minute: closed market. REST polling is only a slow safety net for it.
+	private bool StreamSilent(string symbol)
+	{
+		return streamSocketUp && streamSubscribed.ContainsKey(symbol);
+	}
+
+	// Inner message of wrapped exceptions ("One or more errors occurred." hides the cause).
+	internal static string ErrText(Exception ex)
+	{
+		AggregateException ae = ex as AggregateException;
+		if (ae != null)
+		{
+			ae = ae.Flatten();
+			if (ae.InnerExceptions.Count > 0)
+			{
+				ex = ae.InnerExceptions[0];
+			}
+		}
+		string text = ex.GetType().Name + ": " + ex.Message;
+		if (ex.InnerException != null && ex.InnerException.Message != ex.Message)
+		{
+			text += " (" + ex.InnerException.Message + ")";
+		}
+		return text;
 	}
 
 	public string QuoteSourceText
@@ -51,8 +92,8 @@ public sealed partial class TradeLockerConnector
 			{
 				return "polling";
 			}
-			int n = SymbolsList.ToArray().Count(s => s != null && StreamCovers(s.Name));
-			return streamUp ? ("stream (" + n + " symbol" + (n == 1 ? "" : "s") + ")") : "stream down, polling";
+			int n = SymbolsList.ToArray().Count(s => s != null && (StreamCovers(s.Name) || StreamSilent(s.Name)));
+			return streamSocketUp ? ("stream (" + n + " symbol" + (n == 1 ? "" : "s") + ")") : "stream down, polling";
 		}
 	}
 
@@ -83,6 +124,9 @@ public sealed partial class TradeLockerConnector
 	private void StartStream(int gen)
 	{
 		streamUp = false;
+		streamSocketUp = false;
+		streamGoodUrl = null;
+		streamSubscribed.Clear();
 		streamQuotedAt.Clear();
 		pollSlowUntil = 0L;
 		stateEveryMs = 2000.0;
@@ -100,17 +144,19 @@ public sealed partial class TradeLockerConnector
 
 	private void StreamLoop(int gen)
 	{
-		int backoffMs = 500;
+		const int baseBackoffMs = 1000;
+		int backoffMs = baseBackoffMs;
 		int failures = 0;
+		int emptySessions = 0;
+		DateTime lastLog = DateTime.MinValue;
 		while (gen == generation && StreamWanted)
 		{
 			List<string> urls = StreamUrls();
 			string url = urls[streamUrlIndex % urls.Count];
-			DateTime started = DateTime.Now;
-			bool gotQuotes = false;
+			long quotes = 0;
 			try
 			{
-				gotQuotes = StreamSession(gen, url);
+				StreamSession(gen, url, ref quotes);
 			}
 			catch (Exception ex)
 			{
@@ -118,35 +164,56 @@ public sealed partial class TradeLockerConnector
 				{
 					break;
 				}
-				if (failures++ < 3 || failures % 20 == 0)
+				failures++;
+				if ((failures <= 3 || failures % 20 == 0) && (DateTime.Now - lastLog).TotalSeconds >= 5.0)
 				{
-					WriteToLog("price stream " + url + ": " + ex.Message + ", polling meanwhile");
+					lastLog = DateTime.Now;
+					WriteToLog("price stream " + url + " dropped after " + quotes + " prices: " + ErrText(ex) + ", polling meanwhile");
 				}
 			}
 			streamUp = false;
+			streamSocketUp = false;
+			streamSubscribed.Clear();
 			streamQuotedAt.Clear();
 			if (gen != generation)
 			{
 				break;
 			}
-			if (!gotQuotes && urls.Count > 1)
+			int sleepMs;
+			if (quotes > 0)
 			{
-				// Nothing came through: the other host serves the other environment.
-				streamUrlIndex++;
-			}
-			if (gotQuotes && (DateTime.Now - started).TotalSeconds > 30.0)
-			{
-				backoffMs = 500;
+				// The session worked: reconnect this host quickly and start the backoff over.
 				failures = 0;
+				emptySessions = 0;
+				backoffMs = baseBackoffMs;
+				sleepMs = baseBackoffMs;
 			}
-			Thread.Sleep(backoffMs);
-			backoffMs = Math.Min(15000, backoffMs * 2);
+			else
+			{
+				// Nothing came through. The other host serves the other environment, so try it, but a host
+				// that delivered prices earlier is not abandoned for a single dead session.
+				emptySessions++;
+				if (urls.Count > 1 && (!string.Equals(url, streamGoodUrl, StringComparison.Ordinal) || emptySessions >= 3))
+				{
+					streamUrlIndex++;
+					emptySessions = 0;
+				}
+				sleepMs = backoffMs;
+				backoffMs = Math.Min(15000, backoffMs * 2);
+			}
+			for (int slept = 0; slept < sleepMs && gen == generation; slept += 250)
+			{
+				Thread.Sleep(250);
+			}
 		}
 		streamUp = false;
+		streamSocketUp = false;
+		streamSubscribed.Clear();
 	}
 
-	// One socket's life. True if it delivered at least one quote.
-	private bool StreamSession(int gen, string url)
+	// One socket's life; it only ends by throwing (or at shutdown). quotes counts the prices it delivered,
+	// also when it throws, so the caller can tell a working host from a dead one.
+	private void StreamSession(int gen, string url, ref long quotes)
 	{
 		using (ClientWebSocket ws = new ClientWebSocket())
 		{
@@ -157,12 +224,12 @@ public sealed partial class TradeLockerConnector
 				ws.ConnectAsync(new Uri(url), cts.Token).GetAwaiter().GetResult();
 			}
 			WsSend(ws, Setup());
+			streamSocketUp = true;
 			Dictionary<int, string> bySid = new Dictionary<int, string>();
 			Dictionary<string, int> bySymbol = new Dictionary<string, int>(StringComparer.Ordinal);
 			Dictionary<int, int> received = new Dictionary<int, int>();
 			HashSet<string> refused = new HashSet<string>(StringComparer.Ordinal);
 			int nextSid = 1;
-			long quotes = 0;
 			DateTime lastFrame = DateTime.Now;
 			DateTime lastKeepAlive = DateTime.Now;
 			DateTime lastSubscribe = DateTime.MinValue;
@@ -187,6 +254,7 @@ public sealed partial class TradeLockerConnector
 						WsSend(ws, RequestStream(sid, "quotes." + inst.InfoRoutes[0] + "." + inst.Id));
 						bySid[sid] = sym.Name;
 						bySymbol[sym.Name] = sid;
+						streamSubscribed[sym.Name] = 0;
 						received[sid] = 0;
 						if (firstSubscribe == DateTime.MinValue)
 						{
@@ -203,8 +271,9 @@ public sealed partial class TradeLockerConnector
 				{
 					throw new IOException("silent for 25 s");
 				}
-				if (quotes == 0 && firstSubscribe != DateTime.MinValue && (DateTime.Now - firstSubscribe).TotalSeconds >= 20.0)
+				if (quotes == 0 && firstSubscribe != DateTime.MinValue && (DateTime.Now - firstSubscribe).TotalSeconds >= 20.0 && !string.Equals(url, streamGoodUrl, StringComparison.Ordinal))
 				{
+					// Only a host that never priced anything counts as wrong: on a known-good host silence is a closed market.
 					throw new IOException("no prices 20 s after subscribing");
 				}
 				if (pendingReceive == null)
@@ -265,6 +334,7 @@ public sealed partial class TradeLockerConnector
 						}
 						if (quotes++ == 0)
 						{
+							streamGoodUrl = url;
 							WriteToLog("Prices: streaming from " + url);
 						}
 						streamQuotedAt[name] = DateTime.UtcNow;
@@ -308,7 +378,6 @@ public sealed partial class TradeLockerConnector
 			catch
 			{
 			}
-			return quotes > 0;
 		}
 	}
 
@@ -320,6 +389,7 @@ public sealed partial class TradeLockerConnector
 			bySymbol.Remove(name);
 			received.Remove(sid);
 			streamQuotedAt.TryRemove(name, out DateTime _);
+			streamSubscribed.TryRemove(name, out byte _);
 		}
 	}
 

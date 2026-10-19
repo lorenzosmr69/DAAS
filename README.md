@@ -107,17 +107,30 @@ connects to TradeLocker's public REST API (`demo` / `live`, or a full `.../backe
 login email, password and server; *Test login* lists the accounts and can add the account's
 instruments to the Symbols tab. The password is stored DPAPI-encrypted for the Windows user.
 
-- Prices are polled per symbol within the account's `/trade/config` rate limit (usually 10
-  requests/s for the whole session): tick only the symbols that are traded.
-- Orders are market IOC (a strategy's limit/FOK request is sent as market and logged), with the
-  strategy's hard SL/TP as absolute prices and its order comment as `strategyId` (31 chars).
-  Closing is `DELETE /trade/positions/{id}`; partial closes send the lots.
-- TradeLocker pushes nothing, so fills are confirmed from `/ordersHistory` (falling back to the
-  positions list), typically within about a second, and reported like MT fills: `ExchangeOrderId` =
-  TradeLocker position id. Profit is DAAS's own calculation (100,000 per lot, like MT4/MT5).
-- Balance, equity, margin and open positions are polled every 2 s and appear in *💼 Account* /
-  `daas account|positions`. Broker-side history is not available yet, and positions opened before a
-  DAAS restart are not re-adopted by strategies (as with FIX sessions).
+- Prices come from the web terminal's price stream (`wss://bsb|bsa.tradelocker.com/rsocket`, no
+  login). A dropped stream is retried on the same host within seconds; the other host is tried only
+  when a host never delivered prices. Symbols the stream refuses are polled within the account's
+  `/trade/config` limit; streamed symbols that are silent (closed market) are polled at most every
+  15 s, and a 429 backs off exponentially (1.5 s up to 30 s).
+- Orders are market IOC with the strategy's hard SL/TP as absolute prices and its order comment as
+  `strategyId` (31 chars). A LIMIT/IOC/FOK request is rejected locally when the market is already
+  past the limit (or the price is older than 120 s), otherwise sent at market. Only orders not yet
+  sent can be cancelled. Closing is `DELETE /trade/positions/{id}`; partial closes send the lots.
+- Fills, closes, realized P/L and balance are pushed over TradeLocker's order channel (PFIX
+  websocket, web-terminal login); `/ordersHistory` and the positions list confirm them when the
+  channel is down. Fills are reported like MT fills: `ExchangeOrderId` = TradeLocker position id.
+  Profit is the broker's realized P/L when known, otherwise DAAS's estimate from the instrument's
+  contract size (`lotSize`), converted to the account currency via a listed FX pair.
+- An order whose outcome is unknown (timeout, network error, 5xx) is never reported as rejected
+  blindly: it is matched in `/ordersHistory` / positions and reported late, or rejected after 90 s
+  with a warning. Reconnects keep orders already sent; orders not yet sent are rejected.
+- A position DAAS opened (this run, or carrying a `strategyId`) that the broker closes (SL/TP,
+  web terminal, stop-out) is reported to the strategy as a fill (`Closed by broker TLX…` in the
+  log). OneLeg books it; Hedge-family strategies match fills by their own order ids and still
+  ignore it.
+- Balance, equity, margin and open positions refresh every 2 s (5 s while the push channel is up)
+  and appear in *💼 Account* / `daas account|positions`. Positions opened before a DAAS restart are
+  not re-adopted by strategies (as with FIX sessions).
 
 ## Command line
 

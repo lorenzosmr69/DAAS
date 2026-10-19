@@ -347,6 +347,55 @@ public static class GClass13
 					}
 				}
 			}
+			if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+			{
+				FXOrder tlOrder = @class.fxorder_0;
+				TradeLockerConnector tlConn = fxsession_0.QuotesSession as TradeLockerConnector;
+				// Closed trade P/L the broker reported (push / closed-positions report) is exact: keep it. Strategies call
+				// this again on the same order (floating P/L, then the close), so only a Profit that still equals the
+				// broker's figure counts; a DAAS estimate from an earlier call is recomputed.
+				if (tlConn != null && !tlOrder.IsVirtual && tlConn.HasBrokerProfit(tlOrder))
+				{
+					return true;
+				}
+				if (tlConn != null)
+				{
+					// Contract size (units per lot) from the instrument details; indices / CFDs have no usable name-based
+					// estimate below (it throws on DAX.C, NSDQ.C and left 0.00). Without details, non-FX names assume 1 unit per lot.
+					double tlContract = tlConn.ContractSize(tlOrder.Symbol);
+					bool tlKnown = tlContract > 0.0;
+					if (!tlKnown && !TlFxLikeName(tlOrder.Symbol))
+					{
+						tlContract = 1.0;
+					}
+					if (tlContract > 0.0)
+					{
+						double tlClose = tlOrder.ClosePrice;
+						if (tlClose == 0.0)
+						{
+							GClass47 tlSymbol = (fxsession_0.QuotesSession as GInterface0).SymbolsList.GetSymbolByName(tlOrder.Symbol, partialMatch: true);
+							if (tlSymbol != null)
+							{
+								tlClose = (tlOrder.Side == ordSide.SELL) ? tlSymbol.double_5 : tlSymbol.double_4;
+							}
+						}
+						if (tlClose > 0.0 && tlOrder.FillPrice > 0.0 && tlOrder.Volume > 0.0)
+						{
+							double tlMove = (tlOrder.Side == ordSide.SELL) ? (tlOrder.FillPrice - tlClose) : (tlClose - tlOrder.FillPrice);
+							double tlProfit = tlMove * tlOrder.Volume * tlContract;
+							if (tlKnown)
+							{
+								tlProfit = TlToAccountCurrency(fxsession_0, tlConn, tlOrder.Symbol, tlProfit);
+							}
+							if (!double.IsNaN(tlProfit) && !double.IsInfinity(tlProfit))
+							{
+								tlOrder.Profit = Math.Round(tlProfit, 2);
+								return true;
+							}
+						}
+					}
+				}
+			}
 			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 			{
 				double_0 = 100000.0;
@@ -510,10 +559,31 @@ public static class GClass13
 				return;
 			}
 		}
+		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+		{
+			// Round-turn commission on the notional from the instrument's contract size (the estimate below
+			// assumes 100000 units per lot, 1000x too much for gold, and cannot handle index names).
+			TradeLockerConnector tlConn = fxsession_0.QuotesSession as TradeLockerConnector;
+			double tlContract = (tlConn != null) ? tlConn.ContractSize(fxorder_0.Symbol) : 0.0;
+			if (tlContract > 0.0 && fxorder_0.FillPrice > 0.0 && fxorder_0.Volume > 0.0)
+			{
+				double tlNotional = TlToAccountCurrency(fxsession_0, tlConn, fxorder_0.Symbol, fxorder_0.Volume * tlContract * fxorder_0.FillPrice);
+				if (!double.IsNaN(tlNotional) && !double.IsInfinity(tlNotional))
+				{
+					fxorder_0.Comission = -2.0 * Math.Round(tlNotional * double_0 / 1000000.0, 2);
+					return;
+				}
+			}
+		}
 		double num = 1.0;
 		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
 		{
 			num = 100000.0;
+		}
+		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER && (fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900))))
+		{
+			// Same gold rule as the profit estimate in smethod_5 (contract size not loaded).
+			num = 100.0;
 		}
 		if (fxsession_0.quoteConnectionType == SessionType.FIX && fxsession_0.QuotesSession != null && (fxsession_0.QuotesSession as FIXConnect)._Provider == FIXProvider.LMAX)
 		{
@@ -574,6 +644,57 @@ public static class GClass13
 		{
 		}
 		fxorder_0.Comission = -2.0 * num2;
+	}
+
+	// TradeLocker names that look like a currency pair (6 letters before any suffix such as ".C").
+	private static bool TlFxLikeName(string symbol)
+	{
+		string token = (symbol ?? string.Empty).Split('.')[0];
+		if (token.Length != 6)
+		{
+			return false;
+		}
+		foreach (char c in token)
+		{
+			if (!char.IsLetter(c))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// TradeLocker: an amount in the instrument's quoting currency in the account currency, using a pair quoted on the
+	// session (mid price). Unchanged when the currencies match; also unchanged (approximation) when the quoting
+	// currency is unknown or no conversion pair is in the session's symbol list.
+	private static double TlToAccountCurrency(FXSession fxsession_0, TradeLockerConnector tl, string symbol, double amount)
+	{
+		string quote = tl.QuotingCurrency(symbol);
+		string account = (tl.AccountCurrency ?? string.Empty).Trim().ToUpperInvariant();
+		if (quote.Length == 0 || account.Length == 0 || quote == account)
+		{
+			return amount;
+		}
+		FXSymbolList list = (fxsession_0.QuotesSession as GInterface0).SymbolsList;
+		GClass47 direct = list.GetSymbolByName(quote + account, partialMatch: true);
+		if (direct != null)
+		{
+			double rate = (direct.double_4 > 0.0 && direct.double_5 > 0.0) ? ((direct.double_4 + direct.double_5) / 2.0) : Math.Max(direct.double_4, direct.double_5);
+			if (rate > 0.0)
+			{
+				return amount * rate;
+			}
+		}
+		GClass47 inverse = list.GetSymbolByName(account + quote, partialMatch: true);
+		if (inverse != null)
+		{
+			double rate = (inverse.double_4 > 0.0 && inverse.double_5 > 0.0) ? ((inverse.double_4 + inverse.double_5) / 2.0) : Math.Max(inverse.double_4, inverse.double_5);
+			if (rate > 0.0)
+			{
+				return amount / rate;
+			}
+		}
+		return amount;
 	}
 
 	public static bool smethod_7(this string string_0)

@@ -1348,6 +1348,7 @@ public partial class OneLegStrategy : GInterface3
 					WriteLog(Class439.smethod_0(-435364139) + fXOrder2.ExchangeOrderId.ToString() + Class439.smethod_0(-435306658) + @class.fxorder_0.FillPrice.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435364624) + fXOrder2.ExecutionTimeClose + Class439.smethod_0(-435364642));
 					if (@class.fxorder_0.Profit != 0.0)
 					{
+						fXOrder2.Profit = @class.fxorder_0.Profit;
 						PnL += @class.fxorder_0.Profit + @class.fxorder_0.Comission;
 					}
 					else
