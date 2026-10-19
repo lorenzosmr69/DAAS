@@ -709,6 +709,13 @@ public sealed partial class TradeLockerConnector : GInterface0
 		return s.Length > 300 ? (s.Substring(0, 300) + "...") : s;
 	}
 
+	// DAAS_CONNECTOR_DEBUG=1: connect and order errors are logged with the full exception (type, stack, inner exceptions)
+	// instead of just the message.
+	private static string Detail(Exception ex)
+	{
+		return System.Environment.GetEnvironmentVariable("DAAS_CONNECTOR_DEBUG") == "1" ? ex.ToString() : ex.Message;
+	}
+
 	private static DateTime JwtExpiry(string token)
 	{
 		try
@@ -983,7 +990,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			{
 				authFailed = true;
 			}
-			WriteToLog("Connect failed: " + ex.Message);
+			WriteToLog("Connect failed: " + Detail(ex));
 			if (gen == generation)
 			{
 				SetStatus(ConnectionStatus.BROKEN);
@@ -1718,10 +1725,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 				// Never rejected while it may have filled: matched in the history and positions, a late fill is reported.
 				p.Unknown = true;
 				p.Placed = true;
-				WriteToLog("Order " + p.ClientId + " outcome unknown (" + ex.Message + "), looking for it in the order history and positions");
+				WriteToLog("Order " + p.ClientId + " outcome unknown (" + Detail(ex) + "), looking for it in the order history and positions");
 				return;
 			}
-			WriteToLog("Order " + p.ClientId + " failed: " + ex.Message);
+			WriteToLog("Order " + p.ClientId + " failed: " + Detail(ex));
 			Reject(p, ex.Message);
 		}
 	}
@@ -1857,10 +1864,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 					// The close may have been executed: the position list decides.
 					p.Unknown = true;
 					p.Placed = true;
-					WriteToLog("Close " + p.ClientId + " outcome unknown (" + ex.Message + "), checking the position");
+					WriteToLog("Close " + p.ClientId + " outcome unknown (" + Detail(ex) + "), checking the position");
 					return;
 				}
-				WriteToLog("Close " + p.ClientId + " failed: " + ex.Message);
+				WriteToLog("Close " + p.ClientId + " failed: " + Detail(ex));
 				Reject(p, ex.Message);
 				return;
 			}
@@ -1931,7 +1938,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 		}
 		catch (Exception ex)
 		{
-			WriteToLog("order event error: " + ex.Message);
+			WriteToLog("order event error: " + Detail(ex));
 		}
 	}
 
@@ -2039,7 +2046,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			}
 			catch (Exception ex)
 			{
-				WriteToLog("order handler error: " + ex.Message);
+				WriteToLog("order handler error: " + Detail(ex));
 			}
 		}
 	}
