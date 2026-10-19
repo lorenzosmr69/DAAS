@@ -1,0 +1,64 @@
+# Every push to main that changes the app publishes a release to faustodimarco/DAAS-releases.
+# Running DAAS instances find it on their next check (1 min after start, then every 4 h) and offer
+# it in the menu (Update to vX) and on Telegram (Update now button).
+#
+# Version: <major.minor of AssemblyInformationalVersion>.<commit count>, e.g. 1.1.13. Bump
+# AssemblyInformationalVersion (1.1 -> 1.2) for a minor version; the commit count keeps it rising.
+# Notes: the subjects of the pushed commits. Put [skip ci] in a commit message to not release it.
+#
+# Needs the repository secret RELEASES_TOKEN: a fine-grained personal access token with
+# "Contents: Read and write" on faustodimarco/DAAS-releases (GITHUB_TOKEN cannot write to another repo).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'lib/**'
+      - 'tools/**'
+      - 'build.ps1'
+      - 'release.ps1'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version and notes
+        id: meta
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          $info = Get-Content -LiteralPath src/Properties/AssemblyInfo.cs -Raw
+          if ($info -notmatch 'AssemblyInformationalVersion\("(\d+)\.(\d+)') { throw 'AssemblyInformationalVersion not found' }
+          $count = (git rev-list --count HEAD).Trim()
+          $version = "$($Matches[1]).$($Matches[2]).$count"
+          $range = if ($env:BEFORE -and $env:BEFORE -notmatch '^0+$' -and (git cat-file -t $env:BEFORE 2>$null) -eq 'commit') { "$env:BEFORE..HEAD" } else { 'HEAD~1..HEAD' }
+          $notes = (git log --no-merges --format='- %s' $range) -join "`n"
+          if (-not $notes) { $notes = git log -1 --format='- %s' }
+          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP\notes.md", $notes)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "DAAS v$version`n$notes"
+
+      - name: Build and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { throw 'secret RELEASES_TOKEN is not set (see the top of .github/workflows/release.yml)' }
+          ./release.ps1 -Version '${{ steps.meta.outputs.version }}' -NotesFile "$env:RUNNER_TEMP\notes.md"

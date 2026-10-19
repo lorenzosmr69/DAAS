@@ -47,15 +47,24 @@ normally (saving everything) and the helper `Updates\apply.ps1` waits for it to 
 starts DAAS again. Strategies stay stopped and sessions need reconnecting afterwards; Telegram
 reports the result. The step-by-step log is `Updates\update.log`. DAAS is never killed by the update.
 
-To publish a release: bump `AssemblyInformationalVersion`, then
+**Releases are automatic:** every push to `main` that changes `src/`, `lib/`, `tools/`, `build.ps1`
+or `release.ps1` runs `.github/workflows/release.yml`, which builds on GitHub and publishes
+`v<major.minor>.<commit count>` (e.g. `v1.1.13`; major.minor from `AssemblyInformationalVersion`)
+with the pushed commits' subjects as the notes. Every running DAAS then offers it as above.
+`[skip ci]` in a commit message skips the release; *Run workflow* on the Actions tab releases by hand.
+It needs the repository secret `RELEASES_TOKEN`: a fine-grained personal access token with
+*Contents: Read and write* on `faustodimarco/DAAS-releases`.
+
+To publish a release from this machine instead: bump `AssemblyInformationalVersion`, then
 
 ```powershell
 .\release.ps1 -Notes "What changed"     # or -NotesFile notes.md; -Draft to review on GitHub first
 ```
 
 It builds `out\DAAS.exe`, zips it (`DAAS.exe` at the root) as `out\release\DAAS-update.zip`, creates
-release `v<version>` with the zip and its sha256 in the notes (needs the GitHub CLI `gh`, logged in),
-and tags the local repository (nothing is pushed).
+release `v<version>` with the zip and its sha256 in the notes (needs the GitHub CLI `gh`, logged in,
+or `GH_TOKEN`), and tags the local repository (nothing is pushed). `-Version 1.1.13` releases under
+that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 
 ## Layout
 
