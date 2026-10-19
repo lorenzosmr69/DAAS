@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
@@ -211,6 +212,21 @@ public sealed partial class TradeLockerConnector
 		streamSubscribed.Clear();
 	}
 
+	// Once a minute while the stream delivers: how late the prices are (PC time minus the server's timestamp).
+	// The server clock is moved onto the PC clock with the skew measured from the Date header of REST replies, which
+	// has whole-second resolution: the absolute figures are only good to about half a second, the spread (min/max, p95) is exact.
+	private void ReportQuoteLag(List<long> lag)
+	{
+		if (lag.Count == 0)
+		{
+			return;
+		}
+		long[] s = lag.ToArray();
+		Array.Sort(s);
+		long skew = Interlocked.Read(ref clockSkewMs);
+		WriteToLog(string.Format(CultureInfo.InvariantCulture, "Price delay, last minute (PC time minus server time, {0}): median {1} ms, 95% {2} ms, min {3} ms, max {4} ms, {5} prices", skew == 0L ? "no clock skew measured, valid only if the PC clock is synchronized" : ("corrected for a measured clock skew of " + skew + " ms, accuracy about 500 ms"), s[s.Length / 2], s[Math.Min(s.Length - 1, s.Length * 95 / 100)], s[0], s[s.Length - 1], s.Length));
+	}
+
 	// One socket's life; it only ends by throwing (or at shutdown). quotes counts the prices it delivered,
 	// also when it throws, so the caller can tell a working host from a dead one.
 	private void StreamSession(int gen, string url, ref long quotes)
@@ -234,12 +250,20 @@ public sealed partial class TradeLockerConnector
 			DateTime lastKeepAlive = DateTime.Now;
 			DateTime lastSubscribe = DateTime.MinValue;
 			DateTime firstSubscribe = DateTime.MinValue;
+			List<long> lag = new List<long>();
+			DateTime lagReportAt = DateTime.Now;
 			byte[] buffer = new byte[64 * 1024];
 			MemoryStream message = new MemoryStream();
 			Task<WebSocketReceiveResult> pendingReceive = null;
 			while (gen == generation && StreamWanted)
 			{
 				// Housekeeping between frames.
+				if ((DateTime.Now - lagReportAt).TotalSeconds >= 60.0)
+				{
+					lagReportAt = DateTime.Now;
+					ReportQuoteLag(lag);
+					lag.Clear();
+				}
 				if ((DateTime.Now - lastSubscribe).TotalMilliseconds >= 1000.0)
 				{
 					lastSubscribe = DateTime.Now;
@@ -325,7 +349,7 @@ public sealed partial class TradeLockerConnector
 					{
 						at = 9 + ((m[6] << 16) | (m[7] << 8) | m[8]);
 					}
-					if (TryDecodeQuote(m, at, out double bid, out double ask))
+					if (TryDecodeQuote(m, at, out double bid, out double ask, out long serverMs))
 					{
 						GClass47 sym = GetSymbolByName(name);
 						if (sym != null)
@@ -339,6 +363,11 @@ public sealed partial class TradeLockerConnector
 						}
 						streamQuotedAt[name] = DateTime.UtcNow;
 						streamUp = true;
+						if (serverMs > 1000000000000L && lag.Count < 20000)
+						{
+							// PC time minus server time, with the server clock moved onto the PC clock (see NoteServerTime).
+							lag.Add(NowMs() + Interlocked.Read(ref clockSkewMs) - serverMs);
+						}
 						int n = received[streamId] + 1;
 						if (n >= StreamCredit / 2)
 						{
@@ -469,11 +498,13 @@ public sealed partial class TradeLockerConnector
 		};
 	}
 
-	// Protobuf {1: varint ms, 2: double bid, 3: double ask}; unknown fields are skipped.
-	internal static bool TryDecodeQuote(byte[] m, int at, out double bid, out double ask)
+	// Protobuf {1: varint epoch ms (server clock), 2: double bid, 3: double ask}; unknown fields are skipped.
+	// serverMs is 0 when the message carries no timestamp.
+	internal static bool TryDecodeQuote(byte[] m, int at, out double bid, out double ask, out long serverMs)
 	{
 		bid = 0.0;
 		ask = 0.0;
+		serverMs = 0L;
 		int i = at;
 		try
 		{
@@ -485,8 +516,14 @@ public sealed partial class TradeLockerConnector
 				switch (wire)
 				{
 				case 0:
-					Varint(m, ref i);
+				{
+					ulong v = Varint(m, ref i);
+					if (field == 1)
+					{
+						serverMs = (long)v;
+					}
 					break;
+				}
 				case 1:
 					if (i + 8 > m.Length)
 					{
