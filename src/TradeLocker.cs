@@ -386,6 +386,16 @@ public sealed partial class TradeLockerConnector : GInterface0
 
 	private Timer reconnectTimer;
 
+	// Reconnect backoff state (guarded by reconnectLock): consecutive failed or short-lived sessions, NowMs() of the last
+	// successful connect (0 = none since the last schedule), and whether the last login was refused (401/403).
+	private readonly object reconnectLock = new object();
+
+	private int reconnectFailures;
+
+	private long connectedAtMs;
+
+	private volatile bool authFailed;
+
 	private int clientSeq = Environment_TickSeed();
 
 	private int quoteErrors;
@@ -848,6 +858,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 		{
 			return Task.CompletedTask;
 		}
+		lock (reconnectLock)
+		{
+			reconnectFailures = 0;
+		}
 		return Task.Run((Action)ConnectCore);
 	}
 
@@ -901,6 +915,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			http = NewHttp();
 			accessToken = string.Empty;
 			RetryRateLimitedAction(gen, Login);
+			authFailed = false;
 			List<TlAccount> accounts = RetryRateLimited(gen, FetchAccounts);
 			TlAccount acc = PickAccount(accounts);
 			if (accountId.Length > 0 && accountId != acc.Id)
@@ -943,6 +958,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 			{
 				return;
 			}
+			lock (reconnectLock)
+			{
+				connectedAtMs = NowMs();
+			}
 			SetStatus(ConnectionStatus.CONNECTED);
 			WriteToLog("Connected");
 			StartStream(gen);
@@ -960,6 +979,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 		}
 		catch (Exception ex)
 		{
+			if (ex is TlHttpException refused && (refused.Code == 401 || refused.Code == 403))
+			{
+				authFailed = true;
+			}
 			WriteToLog("Connect failed: " + ex.Message);
 			if (gen == generation)
 			{
@@ -1026,6 +1049,14 @@ public sealed partial class TradeLockerConnector : GInterface0
 		return Task.CompletedTask;
 	}
 
+	// Delay before reconnect attempt number `failures` (0 = first): 0.5 s, 1 s, 2 s ... capped at 30 s. After a refused login
+	// (401/403) at least 60 s, so wrong credentials do not hammer the broker's login rate limit.
+	private static int ReconnectDelayMs(int failures, bool authFailed)
+	{
+		int delay = (failures >= 6) ? 30000 : Math.Min(500 << Math.Max(failures, 0), 30000);
+		return authFailed ? Math.Max(delay, 60000) : delay;
+	}
+
 	private void ScheduleReconnect()
 	{
 		if (userDisconnected)
@@ -1033,14 +1064,28 @@ public sealed partial class TradeLockerConnector : GInterface0
 			return;
 		}
 		StopReconnect();
-		WriteToLog("Reconnecting in 15 s");
+		int delay;
+		bool auth;
+		lock (reconnectLock)
+		{
+			// A session that stayed up for a while starts over at 0.5 s; one that broke right after connecting keeps backing off.
+			if (connectedAtMs != 0L && NowMs() - connectedAtMs >= 30000L)
+			{
+				reconnectFailures = 0;
+			}
+			connectedAtMs = 0L;
+			auth = authFailed;
+			delay = ReconnectDelayMs(reconnectFailures, auth);
+			reconnectFailures++;
+		}
+		WriteToLog("Reconnecting in " + (delay / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s" + (auth ? " (login was refused: waiting at least 60 s between attempts)" : string.Empty));
 		reconnectTimer = new Timer(delegate
 		{
 			if (!userDisconnected && status != ConnectionStatus.CONNECTED)
 			{
 				ConnectCore();
 			}
-		}, null, 15000, Timeout.Infinite);
+		}, null, delay, Timeout.Infinite);
 	}
 
 	private void StopReconnect()
