@@ -148,8 +148,8 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
   and appear in *💼 Account* / `daas account|positions`. Positions opened before a DAAS restart are
   not re-adopted by strategies (as with FIX sessions).
 - A lost session reconnects after 0.5 s, 1 s, 2 s, … up to 30 s between attempts, starting over
-  after a connection that stayed up 30 s (or when you press Connect). After a refused login
-  (401/403) attempts are at least 60 s apart.
+  after a connection that stayed up 30 s (or when you press Connect). After refused credentials
+  (wrong email/password/server, or 401/403) attempts are at least 60 s apart.
 - While the stream is up the log shows once a minute `Price delay …: median / 95% / min / max ms`:
   PC time minus the tick's server timestamp, corrected for the clock skew measured from the REST
   `Date` header (about ±0.5 s). `DAAS_CONNECTOR_DEBUG=1` logs connect and order errors with the

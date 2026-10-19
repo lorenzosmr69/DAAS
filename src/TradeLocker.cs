@@ -915,6 +915,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			status = ConnectionStatus.CONNECTING;
 		}
 		SetStatus(ConnectionStatus.CONNECTING);
+		bool loginDone = false;
 		try
 		{
 			WriteToLog("Connecting to " + BaseUrl + " (server " + Server + ")");
@@ -923,6 +924,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			accessToken = string.Empty;
 			RetryRateLimitedAction(gen, Login);
 			authFailed = false;
+			loginDone = true;
 			List<TlAccount> accounts = RetryRateLimited(gen, FetchAccounts);
 			TlAccount acc = PickAccount(accounts);
 			if (accountId.Length > 0 && accountId != acc.Id)
@@ -986,7 +988,9 @@ public sealed partial class TradeLockerConnector : GInterface0
 		}
 		catch (Exception ex)
 		{
-			if (ex is TlHttpException refused && (refused.Code == 401 || refused.Code == 403))
+			// TradeLocker refuses a wrong email/password/server with HTTP 400 on /auth/jwt/token, so any
+			// 4xx before the login succeeded (except rate limit / timeout) counts as refused credentials.
+			if (ex is TlHttpException refused && (refused.Code == 401 || refused.Code == 403 || (!loginDone && refused.Code >= 400 && refused.Code < 500 && refused.Code != 408 && refused.Code != 429)))
 			{
 				authFailed = true;
 			}
