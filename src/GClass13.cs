@@ -347,22 +347,22 @@ public static class GClass13
 					}
 				}
 			}
-			if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+			if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
 			{
 				FXOrder tlOrder = @class.fxorder_0;
-				TradeLockerConnector tlConn = fxsession_0.QuotesSession as TradeLockerConnector;
+				bool tlConn = BrokerConnectorLoaded(fxsession_0);
 				// Closed trade P/L the broker reported (push / closed-positions report) is exact: keep it. Strategies call
 				// this again on the same order (floating P/L, then the close), so only a Profit that still equals the
 				// broker's figure counts; a DAAS estimate from an earlier call is recomputed.
-				if (tlConn != null && !tlOrder.IsVirtual && tlConn.HasBrokerProfit(tlOrder))
+				if (tlConn && !tlOrder.IsVirtual && BrokerHasProfit(fxsession_0, tlOrder))
 				{
 					return true;
 				}
-				if (tlConn != null)
+				if (tlConn)
 				{
 					// Contract size (units per lot) from the instrument details; indices / CFDs have no usable name-based
 					// estimate below (it throws on DAX.C, NSDQ.C and left 0.00). Without details, non-FX names assume 1 unit per lot.
-					double tlContract = tlConn.ContractSize(tlOrder.Symbol);
+					double tlContract = BrokerContractSize(fxsession_0, tlOrder.Symbol);
 					bool tlKnown = tlContract > 0.0;
 					if (!tlKnown && !TlFxLikeName(tlOrder.Symbol))
 					{
@@ -385,7 +385,7 @@ public static class GClass13
 							double tlProfit = tlMove * tlOrder.Volume * tlContract;
 							if (tlKnown)
 							{
-								tlProfit = TlToAccountCurrency(fxsession_0, tlConn, tlOrder.Symbol, tlProfit);
+								tlProfit = TlToAccountCurrency(fxsession_0, tlOrder.Symbol, tlProfit);
 							}
 							if (!double.IsNaN(tlProfit) && !double.IsInfinity(tlProfit))
 							{
@@ -396,7 +396,7 @@ public static class GClass13
 					}
 				}
 			}
-			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
 			{
 				double_0 = 100000.0;
 				if (@class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || @class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900)))
@@ -412,7 +412,7 @@ public static class GClass13
 			{
 				double_0 = 100000.0;
 			}
-			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5 && fxsession_0.quoteConnectionType != SessionType.TRADELOCKER)
+			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5 && fxsession_0.quoteConnectionType != SessionType.TRADELOCKER && fxsession_0.quoteConnectionType != SessionType.DXTRADE)
 			{
 				@class.fxorder_0.Profit = 0.0;
 				return false;
@@ -559,15 +559,15 @@ public static class GClass13
 				return;
 			}
 		}
-		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
 		{
 			// Round-turn commission on the notional from the instrument's contract size (the estimate below
 			// assumes 100000 units per lot, 1000x too much for gold, and cannot handle index names).
-			TradeLockerConnector tlConn = fxsession_0.QuotesSession as TradeLockerConnector;
-			double tlContract = (tlConn != null) ? tlConn.ContractSize(fxorder_0.Symbol) : 0.0;
+			bool tlConn = BrokerConnectorLoaded(fxsession_0);
+			double tlContract = tlConn ? BrokerContractSize(fxsession_0, fxorder_0.Symbol) : 0.0;
 			if (tlContract > 0.0 && fxorder_0.FillPrice > 0.0 && fxorder_0.Volume > 0.0)
 			{
-				double tlNotional = TlToAccountCurrency(fxsession_0, tlConn, fxorder_0.Symbol, fxorder_0.Volume * tlContract * fxorder_0.FillPrice);
+				double tlNotional = TlToAccountCurrency(fxsession_0, fxorder_0.Symbol, fxorder_0.Volume * tlContract * fxorder_0.FillPrice);
 				if (!double.IsNaN(tlNotional) && !double.IsInfinity(tlNotional))
 				{
 					fxorder_0.Comission = -2.0 * Math.Round(tlNotional * double_0 / 1000000.0, 2);
@@ -576,11 +576,11 @@ public static class GClass13
 			}
 		}
 		double num = 1.0;
-		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER)
+		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
 		{
 			num = 100000.0;
 		}
-		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER && (fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900))))
+		if ((fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE) && (fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900))))
 		{
 			// Same gold rule as the profit estimate in smethod_5 (contract size not loaded).
 			num = 100.0;
@@ -646,7 +646,7 @@ public static class GClass13
 		fxorder_0.Comission = -2.0 * num2;
 	}
 
-	// TradeLocker names that look like a currency pair (6 letters before any suffix such as ".C").
+	// TradeLocker / DXtrade names that look like a currency pair (6 letters before any suffix such as ".C").
 	private static bool TlFxLikeName(string symbol)
 	{
 		string token = (symbol ?? string.Empty).Split('.')[0];
@@ -664,13 +664,59 @@ public static class GClass13
 		return true;
 	}
 
-	// TradeLocker: an amount in the instrument's quoting currency in the account currency, using a pair quoted on the
+	// The TradeLocker or DXtrade connector of the session is loaded (both expose the same instrument data).
+	private static bool BrokerConnectorLoaded(FXSession fxsession_0)
+	{
+		return fxsession_0.QuotesSession is TradeLockerConnector || fxsession_0.QuotesSession is DXtradeConnector;
+	}
+
+	// Units per 1.0 lot of the symbol, 0 if unknown.
+	private static double BrokerContractSize(FXSession fxsession_0, string symbol)
+	{
+		if (fxsession_0.QuotesSession is TradeLockerConnector tl)
+		{
+			return tl.ContractSize(symbol);
+		}
+		if (fxsession_0.QuotesSession is DXtradeConnector dx)
+		{
+			return dx.ContractSize(symbol);
+		}
+		return 0.0;
+	}
+
+	// True when the broker reported the closed trade's P/L (exact: kept instead of estimated).
+	private static bool BrokerHasProfit(FXSession fxsession_0, FXOrder order)
+	{
+		if (fxsession_0.QuotesSession is TradeLockerConnector tl)
+		{
+			return tl.HasBrokerProfit(order);
+		}
+		if (fxsession_0.QuotesSession is DXtradeConnector dx)
+		{
+			return dx.HasBrokerProfit(order);
+		}
+		return false;
+	}
+
+	// TradeLocker / DXtrade: an amount in the instrument's quoting currency in the account currency, using a pair quoted on the
 	// session (mid price). Unchanged when the currencies match; also unchanged (approximation) when the quoting
 	// currency is unknown or no conversion pair is in the session's symbol list.
-	private static double TlToAccountCurrency(FXSession fxsession_0, TradeLockerConnector tl, string symbol, double amount)
+	private static double TlToAccountCurrency(FXSession fxsession_0, string symbol, double amount)
 	{
-		string quote = tl.QuotingCurrency(symbol);
-		string account = (tl.AccountCurrency ?? string.Empty).Trim().ToUpperInvariant();
+		string quote = string.Empty;
+		string accountCurrency = string.Empty;
+		if (fxsession_0.QuotesSession is TradeLockerConnector tl)
+		{
+			quote = tl.QuotingCurrency(symbol);
+			accountCurrency = tl.AccountCurrency;
+		}
+		else if (fxsession_0.QuotesSession is DXtradeConnector dx)
+		{
+			quote = dx.QuotingCurrency(symbol);
+			accountCurrency = dx.AccountCurrency;
+		}
+		quote = quote ?? string.Empty;
+		string account = (accountCurrency ?? string.Empty).Trim().ToUpperInvariant();
 		if (quote.Length == 0 || account.Length == 0 || quote == account)
 		{
 			return amount;

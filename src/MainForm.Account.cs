@@ -29,6 +29,9 @@ public sealed partial class MainForm
 		// TradeLocker sessions: balance / positions from the connector's own 2-second poll.
 		public TradeLockerConnector Tl;
 
+		// DXtrade sessions: open positions from the connector; balance / equity are not decoded yet.
+		public DXtradeConnector Dx;
+
 		public string Currency;
 	}
 
@@ -124,6 +127,7 @@ public sealed partial class MainForm
 			}
 			MT5API api = (conn as GClass31)?.mt5API_0;
 			TradeLockerConnector tl = conn as TradeLockerConnector;
+			DXtradeConnector dx = conn as DXtradeConnector;
 			double balance = 0.0;
 			try
 			{
@@ -132,7 +136,7 @@ public sealed partial class MainForm
 			catch
 			{
 			}
-			if (api == null && tl == null && !(balance > 0.0))
+			if (api == null && tl == null && dx == null && !(balance > 0.0))
 			{
 				continue;
 			}
@@ -144,7 +148,8 @@ public sealed partial class MainForm
 				Conn = conn,
 				Api = api,
 				Tl = tl,
-				Currency = string.IsNullOrEmpty(f.AccountCurrency) && tl != null ? tl.AccountCurrency : f.AccountCurrency
+				Dx = dx,
+				Currency = string.IsNullOrEmpty(f.AccountCurrency) ? (tl != null ? tl.AccountCurrency : (dx != null ? dx.AccountCurrency : f.AccountCurrency)) : f.AccountCurrency
 			});
 		}
 		snap.DealsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Deals");
@@ -277,6 +282,22 @@ public sealed partial class MainForm
 			o["pending"] = 0;
 			return o;
 		}
+		if (a.Dx != null)
+		{
+			DXtradeConnector dx = a.Dx;
+			o["login"] = dx.AccountName;
+			o["server"] = dx.BaseUrl;
+			o["currency"] = string.IsNullOrEmpty(dx.AccountCurrency) ? a.Currency : dx.AccountCurrency;
+			if (!connected)
+			{
+				return o;
+			}
+			o["balance_note"] = "not available on DXtrade yet";
+			o["floating"] = Acct_Num(dx.FloatingPnl);
+			o["positions"] = dx.PositionsSnapshot().Count;
+			o["pending"] = 0;
+			return o;
+		}
 		if (api == null)
 		{
 			o["currency"] = a.Currency;
@@ -339,10 +360,10 @@ public sealed partial class MainForm
 	internal static JArray Acct_Positions(AcctSnapshot snap, AcctSource a)
 	{
 		JArray arr = new JArray();
-		if (a.Tl != null && Acct_Connected(a))
+		if ((a.Tl != null || a.Dx != null) && Acct_Connected(a))
 		{
 			DateTime at = DateTime.Now;
-			foreach (TradeLockerConnector.TlPositionView x in a.Tl.PositionsSnapshot())
+			foreach (TradeLockerConnector.TlPositionView x in (a.Tl != null ? a.Tl.PositionsSnapshot() : a.Dx.PositionsSnapshot()))
 			{
 				long.TryParse(x.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticket);
 				JObject o = new JObject();
@@ -733,18 +754,28 @@ public sealed partial class MainForm
 					continue;
 				}
 			}
-			sb.AppendLine("Balance: <b>" + Amt(o["balance"]) + " " + Esc(cur) + "</b>");
-			if (o["credit"] != null && (double)o["credit"] != 0.0)
+			if (o["balance_note"] != null)
 			{
-				sb.AppendLine("Credit: " + Amt(o["credit"]));
+				sb.AppendLine("Balance / equity: <i>" + Esc((string)o["balance_note"]) + "</i>");
 			}
-			sb.AppendLine("Equity: <b>" + Amt(o["equity"]) + "</b>");
+			else
+			{
+				sb.AppendLine("Balance: <b>" + Amt(o["balance"]) + " " + Esc(cur) + "</b>");
+				if (o["credit"] != null && (double)o["credit"] != 0.0)
+				{
+					sb.AppendLine("Credit: " + Amt(o["credit"]));
+				}
+				sb.AppendLine("Equity: <b>" + Amt(o["equity"]) + "</b>");
+			}
 			if (o["floating"] != null)
 			{
 				int n = (int?)o["positions"] ?? 0;
 				positions += n;
 				sb.AppendLine("Floating P/L: " + Dot(o["floating"]) + " <b>" + SAmt(o["floating"]) + "</b> · " + n + (n == 1 ? " position" : " positions") + (((int?)o["pending"] ?? 0) > 0 ? " · " + o["pending"] + " pending" : string.Empty));
-				sb.AppendLine("Margin: " + Amt(o["margin"]) + " · free " + Amt(o["free_margin"]) + ((o["margin_level"] != null && o["margin_level"].Type != JTokenType.Null) ? " · level " + ((double)o["margin_level"]).ToString("#,##0", CultureInfo.InvariantCulture) + "%" : string.Empty));
+				if (o["margin"] != null)
+				{
+					sb.AppendLine("Margin: " + Amt(o["margin"]) + " · free " + Amt(o["free_margin"]) + ((o["margin_level"] != null && o["margin_level"].Type != JTokenType.Null) ? " · level " + ((double)o["margin_level"]).ToString("#,##0", CultureInfo.InvariantCulture) + "%" : string.Empty));
+				}
 			}
 			else if (o["margin"] != null && o["margin"].Type != JTokenType.Null)
 			{
@@ -778,7 +809,7 @@ public sealed partial class MainForm
 		List<string> problems = new List<string>();
 		foreach (AcctSource a in snap.Accounts)
 		{
-			if (a.Api == null && a.Tl == null)
+			if (a.Api == null && a.Tl == null && a.Dx == null)
 			{
 				continue;
 			}
@@ -789,7 +820,7 @@ public sealed partial class MainForm
 			}
 			all.AddRange(Acct_Positions(snap, a));
 		}
-		bool manySessions = snap.Accounts.Count(a => a.Api != null || a.Tl != null) > 1;
+		bool manySessions = snap.Accounts.Count(a => a.Api != null || a.Tl != null || a.Dx != null) > 1;
 		List<JToken> market = all.Where(p => (string)p["kind"] == "position").ToList();
 		List<JToken> pending = all.Where(p => (string)p["kind"] != "position").ToList();
 		double floating = market.Sum(p => (double)p["net"]);
@@ -954,6 +985,17 @@ public sealed partial class MainForm
 				}
 				double pl = tl.FloatingPnl;
 				sb.AppendLine("💼 " + Esc(f.SessionName) + ": balance <b>" + tl.GetBalance().ToString("#,##0.00", CultureInfo.InvariantCulture) + "</b> · equity " + tl.GetEquity().ToString("#,##0.00", CultureInfo.InvariantCulture) + (pl != 0.0 ? " · " + Dot(pl) + " " + pl.ToString("+#,##0.00;-#,##0.00", CultureInfo.InvariantCulture) : string.Empty));
+				continue;
+			}
+			if ((f.tradeSession ?? f.quoteSession) is DXtradeConnector dx)
+			{
+				if (!dx.IsConnected)
+				{
+					sb.AppendLine("💼 " + Esc(f.SessionName) + ": ⚠️ not connected");
+					continue;
+				}
+				double dxPl = dx.FloatingPnl;
+				sb.AppendLine("💼 " + Esc(f.SessionName) + ": balance / equity not available on DXtrade yet" + (dxPl != 0.0 ? " · " + Dot(dxPl) + " " + dxPl.ToString("+#,##0.00;-#,##0.00", CultureInfo.InvariantCulture) : string.Empty));
 				continue;
 			}
 			MT5API api = ((f.tradeSession ?? f.quoteSession) as GClass31)?.mt5API_0;

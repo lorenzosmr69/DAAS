@@ -1656,6 +1656,10 @@ public sealed partial class TradeLockerConnector : GInterface0
 
 	private void PlaceOpen(TlPending p, int gen)
 	{
+		// Where the placement time goes: waiting for a thread-pool thread, then the request(s) (rate limiter, token, HTTP).
+		long started = NowMs();
+		long requestMs = 0L;
+		int rateLimited = 0;
 		try
 		{
 			string guard = LimitGuard(p);
@@ -1696,14 +1700,18 @@ public sealed partial class TradeLockerConnector : GInterface0
 				{
 					return;
 				}
+				long t0 = NowMs();
 				try
 				{
 					r = Send(HttpMethod.Post, "/trade/accounts/" + accountId + "/orders", body, "PLACE_ORDER");
+					requestMs += NowMs() - t0;
 					break;
 				}
 				catch (TlHttpException rl) when (rl.Code == 429 && attempt < 3)
 				{
 					// Refused for rate limiting: not executed, so it is tried again.
+					requestMs += NowMs() - t0;
+					rateLimited++;
 					lock (pending)
 					{
 						p.Posting = false;
@@ -1719,7 +1727,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 			p.OrderId = orderId;
 			UseOrder(orderId);
 			p.Placed = true;
-			WriteToLog("Order " + p.ClientId + " placed, TradeLocker order " + orderId + " (" + (NowMs() - p.SentMs) + " ms)");
+			WriteToLog("Order " + p.ClientId + " placed, TradeLocker order " + orderId + " (" + (NowMs() - p.SentMs) + " ms: queued " + (started - p.SentMs) + ", request " + requestMs + (rateLimited > 0 ? (", " + rateLimited + "x rate limited (429) and retried") : string.Empty) + ")");
 			CheckEarlyPush(p);
 		}
 		catch (Exception ex)
@@ -2943,7 +2951,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 
 	// ---------------------------------------------------------------- registry
 
-	private static string Protect(string plain)
+	internal static string Protect(string plain)
 	{
 		if (string.IsNullOrEmpty(plain))
 		{
@@ -2972,7 +2980,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 		key.SetValue(name, protectedValue);
 	}
 
-	private static string Unprotect(string stored)
+	internal static string Unprotect(string stored)
 	{
 		if (string.IsNullOrEmpty(stored) || !stored.StartsWith("dpapi:", StringComparison.Ordinal))
 		{

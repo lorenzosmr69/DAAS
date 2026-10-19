@@ -1109,7 +1109,7 @@ public sealed class GForm0 : Form
 			{
 				comboBox_3.Text = Class439.smethod_0(-435311340);
 			}
-			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER)
+			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER || fXSession.quoteConnectionType == SessionType.DXTRADE)
 			{
 				comboBox_3.Text = Class439.smethod_0(-435311329);
 			}
@@ -1129,7 +1129,7 @@ public sealed class GForm0 : Form
 			{
 				comboBox_5.Text = Class439.smethod_0(-435311340);
 			}
-			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER)
+			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER || fXSession.quoteConnectionType == SessionType.DXTRADE)
 			{
 				comboBox_5.Text = Class439.smethod_0(-435311329);
 			}
@@ -1149,7 +1149,7 @@ public sealed class GForm0 : Form
 			{
 				comboBox_4.Text = Class439.smethod_0(-435311340);
 			}
-			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER)
+			if (fXSession.quoteConnectionType == SessionType.MT4 || fXSession.quoteConnectionType == SessionType.MT5 || fXSession.quoteConnectionType == SessionType.TRADELOCKER || fXSession.quoteConnectionType == SessionType.DXTRADE)
 			{
 				comboBox_4.Text = Class439.smethod_0(-435311329);
 			}

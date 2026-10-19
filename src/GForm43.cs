@@ -592,6 +592,7 @@ public sealed partial class GForm43 : Form
 			base.Icon = Class492.smethod_10();
 		}
 		TL_Init();
+		DX_Init();
 		// Symbols tab: tick / digits on several rows at once (columns Active and Digits).
 		GridMultiEdit.Attach(dataGridView_0, (int col) => col == 0 || col == 3);
 	}
@@ -712,7 +713,9 @@ public sealed partial class GForm43 : Form
 	private void comboBox_0_SelectedIndexChanged(object sender, EventArgs e)
 	{
 		checkBox_13.Visible = false;
-		if (TL_TypeChanged())
+		bool tlSelected = TL_TypeChanged();
+		bool dxSelected = DX_TypeChanged();
+		if (tlSelected || dxSelected)
 		{
 			return;
 		}
@@ -878,6 +881,7 @@ public sealed partial class GForm43 : Form
 	private void comboBox_1_SelectedIndexChanged(object sender, EventArgs e)
 	{
 		TL_ComboTradeChanged();
+		DX_ComboTradeChanged();
 		if (comboBox_1.SelectedItem == Class439.smethod_0(-435357577))
 		{
 			tabPage_1.Parent = tabControl_0;
@@ -1232,6 +1236,7 @@ public sealed partial class GForm43 : Form
 			(fxsession_0.TradeSession as GInterface0).SymbolsList.LoadSymbolsListFromScreen(dataGridView_0);
 		}
 		TL_Apply();
+		DX_Apply();
 	}
 
 	public void method_3()
@@ -1461,6 +1466,7 @@ public sealed partial class GForm43 : Form
 			numericUpDown_4.Value = (fxsession_0.TradeSession as Class485).method_0();
 		}
 		TL_Load();
+		DX_Load();
 	}
 
 	private bool method_4()
@@ -1543,7 +1549,7 @@ public sealed partial class GForm43 : Form
 			MessageBox.Show(gclass57_0.method_3(Class439.smethod_0(-435298692)));
 			return;
 		}
-		if (!TL_Validate())
+		if (!TL_Validate() || !DX_Validate())
 		{
 			return;
 		}

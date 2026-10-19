@@ -307,8 +307,9 @@ public sealed partial class MainForm
 			o["trade_type"] = separate ? FXSession.getTypeApp(f.tradeConnectionType) : null;
 			o["trade"] = separate ? Cli_ConnStatus(f.tradeSession) : null;
 			GInterface0 account = f.tradeSession ?? f.quoteSession;
-			o["balance"] = Cli_Number(() => account.GetBalance());
-			o["equity"] = Cli_Number(() => account.GetEquity());
+			// DXtrade does not report balance / equity yet (GetBalance is a constant 0): null, not a misleading 0.
+			o["balance"] = (account is DXtradeConnector) ? JValue.CreateNull() : Cli_Number(() => account.GetBalance());
+			o["equity"] = (account is DXtradeConnector) ? JValue.CreateNull() : Cli_Number(() => account.GetEquity());
 			o["currency"] = f.AccountCurrency;
 			// LastTickTime starts one day in the future until the first quote arrives.
 			o["last_tick"] = (f.LastTickTime > DateTime.Now.AddHours(1.0)) ? null : f.LastTickTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);

@@ -2,7 +2,7 @@
 
 Rebuilt source of the DAAS arbitrage trading application (.NET Framework 4.8, WinForms):
 Hedge, Triangular, Statistical, OneLeg, Lock, MultiHedge and crypto strategies over
-MT4 / MT5 / TradeLocker / Rithmic / FIX / crypto connectors.
+MT4 / MT5 / TradeLocker / DXtrade / Rithmic / FIX / crypto connectors.
 
 Compared with the original 1.71.0 binary this build:
 
@@ -76,6 +76,7 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Telegram*.cs`, `src/TelegramControl.cs`, `src/TelegramSettingsForm.cs` | Telegram bot, settings editor, settings window |
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
+| `src/DXtrade*.cs`, `src/GForm43.DXtrade.cs` | DXtrade connector and its session window tab |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/InstanceSeparation.cs` | Instance name for side-by-side copies (`instance.txt` / `DAAS_INSTANCE`) |
 | `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
@@ -164,6 +165,9 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
 - An order whose outcome is unknown (timeout, network error, 5xx) is never reported as rejected
   blindly: it is matched in `/ordersHistory` / positions and reported late, or rejected after 90 s
   with a warning. Reconnects keep orders already sent; orders not yet sent are rejected.
+- Each order's log line `placed … (N ms: queued Q, request R)` splits the placement time: Q = waiting
+  for a worker thread, R = the request itself (rate limiter, token refresh, HTTP); rate-limited (429)
+  retries are named. The fill comes later (`Filled … (ms, push)`): that wait is the broker's execution.
 - A position DAAS opened (this run, or carrying a `strategyId`) that the broker closes (SL/TP,
   web terminal, stop-out) is reported to the strategy as a fill (`Closed by broker TLX…` in the
   log). OneLeg books it; Hedge-family strategies match fills by their own order ids and still
@@ -180,6 +184,33 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
   estimated from the earliest and latest arrival within a second; servers with millisecond timestamps
   get `median / 95% / min / max ms`. `DAAS_CONNECTOR_DEBUG=1` logs connect and order errors with the
   full exception.
+
+## DXtrade
+
+Session type **DXTRADE** (`src/DXtrade.cs`, session window tab in `src/GForm43.DXtrade.cs`) logs in
+the way the DXtrade web platform does, with the platform address (for example
+`https://dx.broker.com`), the domain (almost always `default`), the username and the password; *Test
+login* opens the websocket, shows the account and lists its instruments, which can be added to the
+Symbols tab (unticked). The password is stored DPAPI-encrypted for the Windows user.
+
+- Prices and order results come over the platform's websocket (`/client/connector`). *Fast quotes*
+  (default on) also subscribes the chart channel (about 300 ms); off, only the normal quote channel
+  is used (batches about every 750 ms).
+- Orders are `POST /api/orders/single`, closes `POST /api/positions/close`. Market orders only
+  (a LIMIT order is refused locally when the market is already beyond its price, otherwise sent at
+  market), quantities in lots rounded to 0.01 (DXtrade sends no lot rules). No partial close (OneLeg
+  partials are not available on DXtrade sessions) and no broker SL/TP: DAAS's hidden SL/TP do that work.
+- Fills are reported like MT fills: `ExchangeOrderId` = the DXtrade position code. The P/L of a
+  close is DAAS's estimate (the broker's figure is not read). A position DAAS opened that the broker
+  closes (web platform, stop-out) is reported as a close (`DXX…` client id) at the close price, or at
+  the last price when DXtrade only drops it from the position list.
+- Balance and equity are not shown yet (*💼 Account* says so; the open positions and floating P/L
+  are shown).
+- An order is never resent: if DXtrade does not answer the request, the outcome is looked up on the
+  websocket, and after 90 s it is reported with 'check at the broker'.
+- Tested only against a mock server so far: try it on a demo account first. Test:
+  `dotnet build tests\dxtrade -o %TEMP%\dxtest` then `%TEMP%\dxtest\dxtrade-tests.exe` after
+  `.\build.ps1` (fake platform `tests/dxtrade/mock_dxtrade.py`, needs Python; expects `ALL PASSED`).
 
 ## Command line
 
