@@ -8,6 +8,8 @@ Compared with the original 1.71.0 binary this build:
 
 - **removes an info-stealer** that had been injected into the distributed `DAAS.exe`
   (credential / wallet theft with HTTP exfiltration, run before the real app started);
+- removes dead code that read the PC's recent **Remote Desktop logons** (user, domain, client IP)
+  and IP addresses and POSTed them to an external URL (`H.method_18` / `method_19`, now empty);
 - is rebuilt from deobfuscated source, with the obfuscator's runtime layers replaced
   (string table → `src/daas_strings.dat`, type names → `src/typemap.dat`, packed resources → `tools/`);
 - fixes strategies that showed **Running** after their worker had died;
