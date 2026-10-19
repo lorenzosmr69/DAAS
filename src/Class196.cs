@@ -26,7 +26,7 @@ internal static class Class196
 		{
 			string text = array[1];
 			string string_2 = array2[1];
-			Mutex mutex = new Mutex(initiallyOwned: false, Class439.smethod_0(-435360254) + text);
+			Mutex mutex = new Mutex(initiallyOwned: false, Class439.smethod_0(-435360254) + text + InstanceSeparation.Suffix());
 			if (!mutex.WaitOne(TimeSpan.FromSeconds(2.0), exitContext: false))
 			{
 				MessageBox.Show(Class439.smethod_0(-435360226), Class439.smethod_0(-435411713), MessageBoxButtons.OK, MessageBoxIcon.Asterisk);

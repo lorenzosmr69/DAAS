@@ -5,6 +5,11 @@ Talks to the running app over its local control pipe (\\\\.\\pipe\\DAAS.control,
 Windows user running DAAS can open it). `logs` and `deals` read DAAS's files directly, so
 they also work while DAAS is closed.
 
+Two DAAS copies on one PC: a copy named by instance.txt (or env DAAS_INSTANCE) listens on
+\\\\.\\pipe\\DAAS.control.NAME. Pick it with `daas --instance NAME ...` or env DAAS_INSTANCE=NAME;
+without either, `daas` talks to the unnamed copy. While a named copy is closed, `logs`/`deals`
+need DAAS_HOME set to its folder.
+
   daas status                         strategies, health, PnL, sessions (default)
   daas show STRATEGY                  one strategy in detail
   daas start|stop|flatten STRATEGY    control a strategy (stop/flatten confirm if orders are open)
@@ -73,7 +78,9 @@ from tabulate import tabulate
 
 import daaslab as lab
 
-PIPE = r"\\.\pipe\DAAS.control"
+PIPE_BASE = r"\\.\pipe\DAAS.control"
+INSTANCE = ""
+MAX_INSTANCE = 32
 DEFAULT_HOME = r"C:\Users\Administrator\Desktop\DAAS-clean"
 ERROR_PIPE_BUSY = 231
 
@@ -95,6 +102,21 @@ def die(msg, code=1):
 
 # --------------------------------------------------------------------------- transport
 
+def clean_instance(raw):
+    """DAAS's own rule for an instance name: ASCII letters, digits, - and _, at most 32."""
+    name = "".join(c for c in (raw or "").strip() if ord(c) < 128 and (c.isalnum() or c in "-_"))
+    return name[:MAX_INSTANCE]
+
+
+def pipe_path():
+    return PIPE_BASE + ("." + INSTANCE.lower() if INSTANCE else "")
+
+
+def not_running(why):
+    who = "DAAS instance '%s'" % INSTANCE if INSTANCE else "DAAS"
+    return NotRunning("%s %s (pipe %s)" % (who, why, pipe_path()))
+
+
 def call(cmd, timeout=30, **fields):
     """One request/response over the control pipe. Returns the reply's data."""
     req = dict(cmd=cmd, **{k: v for k, v in fields.items() if v is not None})
@@ -102,7 +124,7 @@ def call(cmd, timeout=30, **fields):
     missing_deadline = time.time() + 1.5
     while True:
         try:
-            f = open(PIPE, "r+b", buffering=0)
+            f = open(pipe_path(), "r+b", buffering=0)
             break
         except FileNotFoundError:
             # Between two connections DAAS briefly has no listening pipe instance; only a
@@ -110,14 +132,14 @@ def call(cmd, timeout=30, **fields):
             if time.time() < missing_deadline:
                 time.sleep(0.05)
                 continue
-            raise NotRunning("DAAS is not running (or is a build without the CLI server)")
+            raise not_running("is not running (or is a build without the CLI server)")
         except PermissionError:
-            raise NotRunning("access to the DAAS pipe was denied - run as the Windows user running DAAS")
+            raise not_running("pipe access was denied - run as the Windows user running DAAS")
         except OSError as e:
             if getattr(e, "winerror", None) == ERROR_PIPE_BUSY and time.time() < deadline:
                 time.sleep(0.05)
                 continue
-            raise NotRunning("cannot connect to DAAS: %s" % e)
+            raise not_running("cannot be reached: %s" % e)
 
     reply = {}
 
@@ -142,11 +164,11 @@ def call(cmd, timeout=30, **fields):
     except OSError:
         pass
     if t.is_alive():
-        raise NotRunning("DAAS did not answer within %ss (UI busy or a dialog open?)" % timeout)
+        raise not_running("did not answer within %ss (UI busy or a dialog open?)" % timeout)
     if "err" in reply:
-        raise NotRunning("connection to DAAS failed: %s" % reply["err"])
+        raise not_running("connection failed: %s" % reply["err"])
     if not reply.get("raw"):
-        raise NotRunning("DAAS closed the connection without a reply")
+        raise not_running("closed the connection without a reply")
     msg = json.loads(reply["raw"].decode("utf-8"))
     if not msg.get("ok"):
         raise CommandFailed(msg.get("error") or "unknown error")
@@ -160,6 +182,9 @@ def daas_home():
     try:
         return call("ping", timeout=5)["base_dir"].rstrip("\\/")
     except (NotRunning, CommandFailed, KeyError, TypeError):
+        if INSTANCE:
+            # DEFAULT_HOME is the unnamed copy's folder: reading its files would mix up copies.
+            die("DAAS instance '%s' is not running, so its folder is unknown - set DAAS_HOME to it" % INSTANCE, 2)
         return DEFAULT_HOME
 
 
@@ -1308,6 +1333,8 @@ def main():
         g = argparse.ArgumentParser(add_help=False, argument_default=default)
         g.add_argument("--json", action="store_true", help="machine-readable output")
         g.add_argument("--no-color", action="store_true", help="disable colours")
+        g.add_argument("--instance", metavar="NAME",
+                       help="talk to the named DAAS copy (its instance.txt / DAAS_INSTANCE); default: the unnamed copy")
         return g
 
     # Flags work before or after the command; SUPPRESS keeps a subcommand's defaults from
@@ -1316,7 +1343,8 @@ def main():
     p = argparse.ArgumentParser(prog="daas", parents=[global_flags(None)],
                                 description="Command line for DAAS by @MelodyTrady.",
                                 epilog="STRATEGY = exact name, number from 'daas status', or a unique part of "
-                                       "the name. Env: DAAS_HOME (DAAS folder, for logs/deals).")
+                                       "the name. Env: DAAS_HOME (DAAS folder, for logs/deals), "
+                                       "DAAS_INSTANCE (same as --instance).")
     sub = p.add_subparsers(dest="cmd", metavar="COMMAND")
 
     def add(name, fn, help, aliases=()):
@@ -1506,6 +1534,12 @@ def main():
         args.fn = cmd_status
     if not hasattr(args, "yes"):
         args.yes = False
+
+    global INSTANCE
+    raw_instance = args.instance if args.instance is not None else os.environ.get("DAAS_INSTANCE", "")
+    INSTANCE = clean_instance(raw_instance)
+    if raw_instance.strip() and not INSTANCE:
+        die("instance name '%s' has no letters, digits, - or _" % raw_instance.strip(), 1)
 
     global COLOR
     COLOR = (not args.no_color and not args.json and sys.stdout.isatty()

@@ -108,6 +108,11 @@ internal sealed class TelegramControl
 	private int offset;
 	private volatile bool running;
 
+	// First getUpdates 409 of the current run of conflicts; null while polling works.
+	private DateTime? conflictSince;
+
+	private bool conflictReported;
+
 	public TelegramControl(MainForm form, string botToken, IEnumerable<long> allowedChatIds)
 	{
 		mainForm_0 = form;
@@ -213,7 +218,7 @@ internal sealed class TelegramControl
 		{
 			try
 			{
-				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady v" + MainForm.AppVersion + " is online.", MainForm.Telegram_MenuKeyboard()));
+				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady v" + MainForm.AppVersion + InstanceSeparation.Label() + " is online.", MainForm.Telegram_MenuKeyboard()));
 				TelegramView home = Dispatch(() => mainForm_0.Telegram_Handle(c, "/status"));
 				if (home != null)
 				{
@@ -231,6 +236,7 @@ internal sealed class TelegramControl
 				string url = "https://api.telegram.org/bot" + token + "/getUpdates?timeout=30&offset=" + offset +
 					"&allowed_updates=" + Uri.EscapeDataString("[\"message\",\"edited_message\",\"callback_query\"]");
 				string json = await http.GetStringAsync(url);
+				conflictSince = null;
 				JObject root = JObject.Parse(json);
 				if (root["ok"] == null || !(bool)root["ok"])
 				{
@@ -290,12 +296,45 @@ internal sealed class TelegramControl
 					}
 				}
 			}
-			catch (Exception)
+			catch (Exception ex)
 			{
+				if (IsConflict(ex))
+				{
+					// Another poller on this token (a second DAAS copy?): Telegram answers one of the two
+					// getUpdates calls with 409 every time. Right after a restart the old long poll can
+					// still be pending for a few seconds, so only a lasting conflict is reported.
+					await Task.Delay(5000);
+					ReportConflict();
+					continue;
+				}
 				// Network/parse hiccup: back off and keep polling.
 				await Task.Delay(3000);
 			}
 		}
+	}
+
+	private static bool IsConflict(Exception ex)
+	{
+		return ex is HttpRequestException && ex.Message.IndexOf("409", StringComparison.Ordinal) >= 0;
+	}
+
+	private void ReportConflict()
+	{
+		DateTime now = DateTime.UtcNow;
+		if (conflictSince == null)
+		{
+			conflictSince = now;
+		}
+		if (conflictReported || now - conflictSince.Value < TimeSpan.FromSeconds(60.0))
+		{
+			return;
+		}
+		conflictReported = true;
+		string text = "⚠️ Telegram conflict" + InstanceSeparation.Label() + ": another program is reading the same bot (409 Conflict), "
+			+ "most likely a second DAAS copy with the same bot token. Commands will reach only one of them and may be missed. "
+			+ "Give each DAAS copy its own bot token (Telegram → Telegram settings).";
+		System.Diagnostics.Trace.WriteLine("telegram: " + text);
+		Notify(text);
 	}
 
 	// A button press: run the action, show its toast, then redraw the same message in place.

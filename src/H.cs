@@ -913,7 +913,7 @@ public sealed partial class MainForm : Form
 			MessageBox.Show(Class439.smethod_0(-435386160));
 		}
 		Cursor.Current = Cursors.WaitCursor;
-		string_3 = string_3 + Class439.smethod_0(-435413699) + string_16;
+		string_3 = string_3 + Class439.smethod_0(-435413699) + string_16 + InstanceSeparation.Suffix();
 		gclass90_0.method_2(string_3 + Class439.smethod_0(-435386235));
 		if (gclass90_0.CurrentLanguage == string.Empty)
 		{
@@ -992,7 +992,7 @@ public sealed partial class MainForm : Form
 		// Rebranded title (owner/licensee shown as MelodyTrady). The displayed version is the assembly's
 		// AssemblyInformationalVersion (AppVersion); the real assembly version stays 1.71.0.0 for state compatibility. string_16 (the
 		// decrypted licence name) is intentionally NOT shown — it is also the registry path key.
-		Text = "DAAS by @MelodyTrady v" + AppVersion;
+		Text = "DAAS by @MelodyTrady v" + AppVersion + InstanceSeparation.Label();
 		gclass32_0 = new GClass32();
 		gclass32_0.method_1(string_3 + Class439.smethod_0(-435385484));
 		if (gclass32_0.string_0 != string.Empty)

@@ -77,6 +77,7 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
+| `src/InstanceSeparation.cs` | Instance name for side-by-side copies (`instance.txt` / `DAAS_INSTANCE`) |
 | `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
@@ -166,6 +167,26 @@ daas update [--check|--apply]       version / look for / install a DAAS release 
 `--json` on every command. `logs` and `deals` read the files in the DAAS folder and also work
 while DAAS is closed (`DAAS_HOME` overrides the folder). Exit codes: 0 ok, 1 command failed,
 2 DAAS not reachable.
+
+### Two independent copies on one PC
+
+Put a file `instance.txt` next to `DAAS.exe` whose first non-empty line is a short name (for example
+`Partials`), or set the environment variable `DAAS_INSTANCE` before starting DAAS (the variable wins
+if both are set). Only letters, digits, `-` and `_` are kept, 32 characters at most. A named copy
+has its own registry branch (`SOFTWARE\DAAS_<licence>_<name>`: separate strategies, sessions and
+settings), its own single-run lock, its own command-line pipe (`\\.\pipe\DAAS.control.<name>`) and
+shows `[<name>]` in the window title. Without a name nothing changes: same registry branch, lock and
+pipe as before.
+
+Put each copy in its own folder (logs, `telegram_config.json`, `lab_config.json` and updates live
+there). Self-update works per folder and keeps the name, because `instance.txt` stays in the folder.
+
+Command line: `daas --instance Partials status`, or `set DAAS_INSTANCE=Partials`. Without either,
+`daas` talks to the unnamed copy. While a named copy is closed, `daas logs` and `daas deals` need
+`DAAS_HOME` set to its folder.
+
+Telegram: two copies on the same bot token fight over `getUpdates` (HTTP 409); DAAS warns once when
+the conflict lasts about a minute. Give each copy its own bot.
 
 ### Strategy setup
 

@@ -10,13 +10,14 @@ using Newtonsoft.Json.Linq;
 
 // Local control channel for the `daas` command-line client (cli\daas.py).
 //
-// A named pipe, \\.\pipe\DAAS.control, that only the Windows user running DAAS can open. Each
+// A named pipe, \\.\pipe\DAAS.control (\\.\pipe\DAAS.control.<name> for a named instance, see
+// InstanceSeparation), that only the Windows user running DAAS can open. Each
 // connection carries one JSON request line ({"cmd": "...", ...}) and gets one JSON reply line
 // ({"ok": true, "data": ...} or {"ok": false, "error": "..."}). Requests run on the WinForms UI
 // thread through MainForm.Cli_Handle, exactly like Telegram commands, so they never race the app.
 internal sealed class LocalControl
 {
-	public const string PipeName = "DAAS.control";
+	public static readonly string PipeName = "DAAS.control" + InstanceSeparation.PipeSuffix();
 
 	private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
