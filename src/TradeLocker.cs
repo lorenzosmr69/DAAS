@@ -42,11 +42,13 @@ public sealed partial class TradeLockerConnector : GInterface0
 		public string Type;
 		public List<string> InfoRoutes = new List<string>();
 		public List<string> TradeRoutes = new List<string>();
-		public double LotStep = 0.01;
-		public double MinLot = 0.01;
+		// Lot rules from the instrument details; 0 = not given. LotRulesKnown = they were loaded (no invented defaults).
+		public double LotStep;
+		public double MinLot;
 		public double MaxLot;
 		public int TickDigits = -1;
 		public bool DetailsLoaded;
+		public bool LotRulesKnown;
 		// Units per 1.0 lot ("lotSize" in the instrument details; 0 = not loaded / unknown).
 		public double ContractSize;
 		// Currency the price is quoted in (P/L currency before the broker's conversion to the account currency).
@@ -1260,6 +1262,8 @@ public sealed partial class TradeLockerConnector : GInterface0
 		{
 			inst.MaxLot = D(d["maxLot"]);
 		}
+		// Without a step or a minimum the platform gave no lot rules: they stay unknown.
+		inst.LotRulesKnown = inst.LotStep > 0.0 || inst.MinLot > 0.0;
 		// tickSize is a list of price bands; the first band's size is the quoting precision.
 		JToken tick = d["tickSize"];
 		if (tick is JArray arr && arr.Count > 0)
@@ -1464,19 +1468,21 @@ public sealed partial class TradeLockerConnector : GInterface0
 		return prefix + Interlocked.Increment(ref clientSeq).ToString(CultureInfo.InvariantCulture);
 	}
 
-	private static double RoundLots(double lots, TlInstrument inst)
+	// Lot size for the instrument. While its lot rules are unknown: rounded to 0.01, no min/max (no invented defaults).
+	// Below the minimum lot it fails (why = reason) instead of being raised to the minimum.
+	private static bool SnapLots(double lots, TlInstrument inst, out double qty, out string why)
 	{
-		double step = inst.LotStep > 0.0 ? inst.LotStep : 0.01;
-		double q = Math.Round(Math.Round(lots / step) * step, 8);
-		if (q < inst.MinLot)
+		return TlLots.Snap(lots, inst.LotRulesKnown, inst.LotStep, inst.MinLot, inst.MaxLot, out qty, out why);
+	}
+
+	// An order that is refused here, before anything is sent: logged, and reported as REJECTED like any other refusal.
+	private void RejectLocally(TlPending p, string why)
+	{
+		WriteToLog((p.Close ? "Close " : "Order ") + p.ClientId + " " + why);
+		Task.Run(delegate
 		{
-			q = inst.MinLot;
-		}
-		if (inst.MaxLot > 0.0 && q > inst.MaxLot)
-		{
-			q = inst.MaxLot;
-		}
-		return q;
+			Reject(p, why);
+		});
 	}
 
 	private static string Strategy(string comment)
@@ -1500,17 +1506,25 @@ public sealed partial class TradeLockerConnector : GInterface0
 		LastOrderSendTime = DateTime.Now;
 		Order.TimeSent = DateTime.Now;
 		Order.ClientOrderId = NextClientId("TL");
+		double qty;
+		string lotWhy;
+		bool lotsOk = SnapLots(Order.Volume, inst, out qty, out lotWhy);
 		TlPending p = new TlPending
 		{
 			ClientId = Order.ClientOrderId,
 			Order = new FXOrder(Order),
 			Inst = inst,
-			Qty = RoundLots(Order.Volume, inst),
+			Qty = qty,
 			Side = (Order.Side == ordSide.SELL) ? "sell" : "buy",
 			SentMs = NowMs(),
 			SentServerMs = ServerNowMs(),
 			AccountId = accountId
 		};
+		if (!lotsOk)
+		{
+			RejectLocally(p, "TradeLocker: order not sent: " + lotWhy);
+			return true;
+		}
 		if (Order.Type == ordType.LIMIT)
 		{
 			WriteToLog("note: " + Order.ClientOrderId + " is a limit order at " + Num(Order.LimitPrice) + ": sent as a market order if the market is not beyond the limit, rejected otherwise");
@@ -1717,13 +1731,23 @@ public sealed partial class TradeLockerConnector : GInterface0
 			ClientId = Order.ClientOrderId,
 			Order = new FXOrder(Order),
 			Inst = inst,
-			Qty = (partLots > 0.0) ? RoundLots(partLots, inst) : 0.0,
+			Qty = 0.0,
 			PositionId = positionId,
 			Side = closingSide,
 			SentMs = NowMs(),
 			SentServerMs = ServerNowMs(),
 			AccountId = accountId
 		};
+		if (partLots > 0.0)
+		{
+			// A partial close is never turned into a full close: below the minimum it is rejected.
+			if (!SnapLots(partLots, inst, out double partQty, out string partWhy))
+			{
+				RejectLocally(p, "TradeLocker: partial close not sent: " + partWhy);
+				return true;
+			}
+			p.Qty = partQty;
+		}
 		lock (pending)
 		{
 			pending.Add(p);
@@ -2053,8 +2077,8 @@ public sealed partial class TradeLockerConnector : GInterface0
 	}
 
 	// Lot step / min lot / tick size / contract size for the session's symbols, one per pass.
-	// A rate limit or network error is retried 10-30 s later (the instrument stays "not loaded", so RoundLots
-	// does not silently run on defaults); only a permanent error (404 and the like) gives up, with a log line.
+	// A rate limit or network error is retried 10-30 s later (the instrument stays "not loaded", so its lot rules
+	// stay unknown meanwhile); only a permanent error (404 and the like) gives up, with a log line.
 	// Returns true when every instrument is settled.
 	private bool LoadNextDetails()
 	{
@@ -2082,7 +2106,7 @@ public sealed partial class TradeLockerConnector : GInterface0
 				if (he != null && he.Code >= 400 && he.Code < 500 && he.Code != 401 && he.Code != 408 && he.Code != 429)
 				{
 					inst.DetailsLoaded = true;
-					WriteToLog("details for " + inst.Name + " not available (" + ex.Message + "), using defaults for lot step / min lot");
+					WriteToLog("details for " + inst.Name + " not available (" + ex.Message + "), lot rules unknown: sizes are rounded to 0.01 without min/max");
 					return false;
 				}
 				inst.DetailsFailures++;
@@ -2114,6 +2138,24 @@ public sealed partial class TradeLockerConnector : GInterface0
 	{
 		TlInstrument inst = LookupInstrument(daasSymbol);
 		return (inst != null && inst.ContractSize > 0.0) ? inst.ContractSize : 0.0;
+	}
+
+	// The lot rules of a DAAS symbol, true only when the instrument's lot details were loaded from the platform
+	// (max = 0: unlimited). While false the quantity is sent rounded to 0.01 without min/max enforcement.
+	public bool LotRules(string daasSymbol, out double step, out double min, out double max)
+	{
+		step = 0.0;
+		min = 0.0;
+		max = 0.0;
+		TlInstrument inst = LookupInstrument(daasSymbol);
+		if (inst == null || !inst.LotRulesKnown)
+		{
+			return false;
+		}
+		step = inst.LotStep > 0.0 ? inst.LotStep : 0.01;
+		min = inst.MinLot;
+		max = inst.MaxLot;
+		return true;
 	}
 
 	// Currency the symbol's price (and so its raw P/L) is quoted in, upper case; empty when unknown.
