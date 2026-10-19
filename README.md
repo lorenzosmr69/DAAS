@@ -127,6 +127,11 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
   `strategyId` (31 chars). A LIMIT/IOC/FOK request is rejected locally when the market is already
   past the limit (or the price is older than 120 s), otherwise sent at market. Only orders not yet
   sent can be cancelled. Closing is `DELETE /trade/positions/{id}`; partial closes send the lots.
+- Order sizes are rounded to the instrument's lot step. A size below the minimum lot is rejected
+  locally (REJECTED event, reason in the log) instead of being raised to the minimum; a partial
+  close below the minimum is rejected too, never turned into a full close. A size above the maximum
+  is cut to it. While lot rules are unknown the size is sent rounded to 0.01 with no min/max.
+  Test: `tests/tradelocker-lotstep` (standalone, command in its header).
 - Fills, closes, realized P/L and balance are pushed over TradeLocker's order channel (PFIX
   websocket, web-terminal login); `/ordersHistory` and the positions list confirm them when the
   channel is down. Fills are reported like MT fills: `ExchangeOrderId` = TradeLocker position id.
@@ -142,6 +147,13 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
 - Balance, equity, margin and open positions refresh every 2 s (5 s while the push channel is up)
   and appear in *💼 Account* / `daas account|positions`. Positions opened before a DAAS restart are
   not re-adopted by strategies (as with FIX sessions).
+- A lost session reconnects after 0.5 s, 1 s, 2 s, … up to 30 s between attempts, starting over
+  after a connection that stayed up 30 s (or when you press Connect). After a refused login
+  (401/403) attempts are at least 60 s apart.
+- While the stream is up the log shows once a minute `Price delay …: median / 95% / min / max ms`:
+  PC time minus the tick's server timestamp, corrected for the clock skew measured from the REST
+  `Date` header (about ±0.5 s). `DAAS_CONNECTOR_DEBUG=1` logs connect and order errors with the
+  full exception.
 
 ## Command line
 
