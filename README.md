@@ -174,9 +174,11 @@ instruments to the Symbols tab. The password is stored DPAPI-encrypted for the W
 - A lost session reconnects after 0.5 s, 1 s, 2 s, … up to 30 s between attempts, starting over
   after a connection that stayed up 30 s (or when you press Connect). After refused credentials
   (wrong email/password/server, or 401/403) attempts are at least 60 s apart.
-- While the stream is up the log shows once a minute `Price delay …: median / 95% / min / max ms`:
-  PC time minus the tick's server timestamp, corrected for the clock skew measured from the REST
-  `Date` header (about ±0.5 s). `DAAS_CONNECTOR_DEBUG=1` logs connect and order errors with the
+- While the stream is up the log shows once a minute `Price delay, last minute: about A-B ms`: PC time
+  minus the tick's server timestamp, so the PC clock must be synchronized (a warning is added when it is
+  more than 1.5 s off the broker's). TradeLocker stamps prices to the whole second, so the delay is
+  estimated from the earliest and latest arrival within a second; servers with millisecond timestamps
+  get `median / 95% / min / max ms`. `DAAS_CONNECTOR_DEBUG=1` logs connect and order errors with the
   full exception.
 
 ## Command line

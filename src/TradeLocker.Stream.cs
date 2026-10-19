@@ -212,10 +212,13 @@ public sealed partial class TradeLockerConnector
 		streamSubscribed.Clear();
 	}
 
-	// Once a minute while the stream delivers: how late the prices are (PC time minus the server's timestamp).
-	// The server clock is moved onto the PC clock with the skew measured from the Date header of REST replies, which
-	// has whole-second resolution: the absolute figures are only good to about half a second, the spread (min/max, p95) is exact.
-	private void ReportQuoteLag(List<long> lag)
+	// Once a minute while the stream delivers: how late the prices are (PC time minus the server's timestamp, on the
+	// PC clock: the skew measured from the Date header of REST replies has whole-second resolution and would only add
+	// noise, so it is used just to warn when the PC clock is clearly off).
+	// TradeLocker stamps its prices to the whole second, so one price's lag is somewhere in (raw - 1000, raw]. Over a
+	// minute of prices the earliest arrival after a second starts (min raw) and the latest arrival after a second ended
+	// (max raw - 1000) both approach the true delay; that range is reported. Millisecond timestamps are reported as is.
+	private void ReportQuoteLag(List<long> lag, bool wholeSeconds)
 	{
 		if (lag.Count == 0)
 		{
@@ -223,8 +226,25 @@ public sealed partial class TradeLockerConnector
 		}
 		long[] s = lag.ToArray();
 		Array.Sort(s);
+		string text;
+		if (wholeSeconds)
+		{
+			long early = s[0];
+			long late = s[s.Length - 1] - 1000L;
+			text = late < 0L
+				? string.Format(CultureInfo.InvariantCulture, "Price delay, last minute: at most {0} ms, {1} prices (server timestamps are whole seconds)", early, s.Length)
+				: string.Format(CultureInfo.InvariantCulture, "Price delay, last minute: about {0}-{1} ms, {2} prices (server timestamps are whole seconds: from the earliest and latest arrival within a second)", Math.Min(early, late), Math.Max(early, late), s.Length);
+		}
+		else
+		{
+			text = string.Format(CultureInfo.InvariantCulture, "Price delay, last minute (PC time minus server time): median {0} ms, 95% {1} ms, min {2} ms, max {3} ms, {4} prices", s[s.Length / 2], s[Math.Min(s.Length - 1, s.Length * 95 / 100)], s[0], s[s.Length - 1], s.Length);
+		}
 		long skew = Interlocked.Read(ref clockSkewMs);
-		WriteToLog(string.Format(CultureInfo.InvariantCulture, "Price delay, last minute (PC time minus server time, {0}): median {1} ms, 95% {2} ms, min {3} ms, max {4} ms, {5} prices", skew == 0L ? "no clock skew measured, valid only if the PC clock is synchronized" : ("corrected for a measured clock skew of " + skew + " ms, accuracy about 500 ms"), s[s.Length / 2], s[Math.Min(s.Length - 1, s.Length * 95 / 100)], s[0], s[s.Length - 1], s.Length));
+		if (Math.Abs(skew) > 1500L)
+		{
+			text += string.Format(CultureInfo.InvariantCulture, "; the PC clock is about {0} ms {1} the broker's, the figures are off by that much: synchronize it", Math.Abs(skew), (skew < 0L) ? "ahead of" : "behind");
+		}
+		WriteToLog(text);
 	}
 
 	// One socket's life; it only ends by throwing (or at shutdown). quotes counts the prices it delivered,
@@ -251,6 +271,7 @@ public sealed partial class TradeLockerConnector
 			DateTime lastSubscribe = DateTime.MinValue;
 			DateTime firstSubscribe = DateTime.MinValue;
 			List<long> lag = new List<long>();
+			bool lagWholeSeconds = true;
 			DateTime lagReportAt = DateTime.Now;
 			byte[] buffer = new byte[64 * 1024];
 			MemoryStream message = new MemoryStream();
@@ -261,8 +282,9 @@ public sealed partial class TradeLockerConnector
 				if ((DateTime.Now - lagReportAt).TotalSeconds >= 60.0)
 				{
 					lagReportAt = DateTime.Now;
-					ReportQuoteLag(lag);
+					ReportQuoteLag(lag, lagWholeSeconds);
 					lag.Clear();
+					lagWholeSeconds = true;
 				}
 				if ((DateTime.Now - lastSubscribe).TotalMilliseconds >= 1000.0)
 				{
@@ -365,8 +387,9 @@ public sealed partial class TradeLockerConnector
 						streamUp = true;
 						if (serverMs > 1000000000000L && lag.Count < 20000)
 						{
-							// PC time minus server time, with the server clock moved onto the PC clock (see NoteServerTime).
-							lag.Add(NowMs() + Interlocked.Read(ref clockSkewMs) - serverMs);
+							// PC time minus server time (see ReportQuoteLag).
+							lag.Add(NowMs() - serverMs);
+							lagWholeSeconds &= serverMs % 1000L == 0L;
 						}
 						int n = received[streamId] + 1;
 						if (n >= StreamCredit / 2)
