@@ -102,6 +102,14 @@ per-strategy net and deposits. Server calls run on the bot's thread, never on th
 `/update` checks for / installs a DAAS update (see *Updates*); a new release is also announced
 there by itself, with an *Update now* button.
 
+## Rithmic
+
+`src/RithmicApiShim.cs` checks at run time which API the `rapiplus.dll` next to `DAAS.exe` offers.
+With the newer API (`REngine.setEnvironmentVariable` and the 14-argument `login`) DAAS uses it;
+otherwise it falls back to the older 10-argument `login` without environment variables. This avoids
+`Method not found: REngine.setEnvironmentVariable` with either DLL. The `rapiplus.dll` in `lib/`
+(11.2) has only the older API.
+
 ## TradeLocker
 
 Session type **TRADELOCKER** (`src/TradeLocker.cs`, session window tab in `src/GForm43.TradeLocker.cs`)
