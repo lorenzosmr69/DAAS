@@ -84,6 +84,11 @@ instrument strategies are handled automatically). US30 here has Digits 2: a pric
 - `MinProfit`, `PipsForMinProfit`, `TrailingStep`, `TrailingUnits` - profit locking / trailing.
 - `OffsetCalc`, `SlowBidOffset`, `SlowAskOffset` - broker price offset correction.
 - `PreExitTolerance`, `PostExitTolerance`, `DynamicTolerance` (+ `...Enabled`) - exit tolerances.
+- `PartialCount`, `PartialPercent`, `PartialDelaySec`, `PartialIntervalSec`, `PartialOnlyInProfit`,
+  `PartialMinProfit`, `PartialBreakEven`, `PartialBEOffset` - partial closes (strategy settings, off
+  at `PartialCount` 0; sessions MT4 / MT5 / TradeLocker / FIX). SL/TP/trailing stay active, so a
+  partial only happens if no exit comes first. Each partial is a separate closed record (more rows
+  in `stats` / `deals`); compare Exp/lot per trade with that in mind.
 
 ## Commands
 

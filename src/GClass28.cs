@@ -1412,6 +1412,31 @@ public sealed class GClass28 : GInterface0
 		return num;
 	}
 
+	// Lot rules of a symbol as the broker publishes them; false when they are not available
+	// (max = 0 when there is no upper limit). Unlike method_14 this changes nothing.
+	public bool LotRules(string symbol, out double step, out double min, out double max)
+	{
+		step = 0.01;
+		min = 0.0;
+		max = 0.0;
+		try
+		{
+			ConGroupSec symbolGroupParams = quoteClient_0.GetSymbolGroupParams(symbol);
+			if (symbolGroupParams.lot_step <= 0)
+			{
+				return false;
+			}
+			step = (double)symbolGroupParams.lot_step / 100.0;
+			min = (double)symbolGroupParams.lot_min / 100.0;
+			max = (double)symbolGroupParams.lot_max / 100.0;
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
 	public void SubcribeSymbol(string SymbName)
 	{
 	}

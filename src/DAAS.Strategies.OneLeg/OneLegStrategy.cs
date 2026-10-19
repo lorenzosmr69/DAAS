@@ -25,6 +25,10 @@ public partial class OneLegStrategy : GInterface3
 
 		internal bool method_0(FXOrder fxorder_1)
 		{
+			if (fxorder_1.IsPartialClose)
+			{
+				return false;
+			}
 			if (fxorder_1.ExchangeOrderId != string.Empty && fxorder_1.ExchangeOrderId == fxorder_0.ExchangeOrderId)
 			{
 				return true;
@@ -1216,6 +1220,7 @@ public partial class OneLegStrategy : GInterface3
 			usedPrice = (UsedPrice)Enum.Parse(typeof(UsedPrice), registryKey.GetValue(Class439.smethod_0(-435317255), Class439.smethod_0(-435317303)).ToString());
 			LevelStart = int.Parse(registryKey.GetValue(Class439.smethod_0(-435317305), Class439.smethod_0(-435408758)).ToString());
 			LevelFinish = int.Parse(registryKey.GetValue(Class439.smethod_0(-435317292), Class439.smethod_0(-435416490)).ToString());
+			PartialLoad(registryKey);
 			method_7(Key);
 			method_9(Key);
 			CreateMappingList();
@@ -1286,6 +1291,7 @@ public partial class OneLegStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435318249), IgnoreMinTimeSL);
 			registryKey.SetValue(Class439.smethod_0(-435365858), randomTimeCorrectionFrom);
 			registryKey.SetValue(Class439.smethod_0(-435364871), randomTimeCorrectionTo);
+			PartialSave(registryKey);
 			method_6(Key);
 			method_8(Key);
 			SaveClosedOrders(auto: true);
@@ -1307,6 +1313,10 @@ public partial class OneLegStrategy : GInterface3
 		}
 		if (@class.fxorder_0.Status != ordStatus.OPENED && @class.fxorder_0.Status != 0 && @class.fxorder_0.Status != ordStatus.PENDING_CLOSE)
 		{
+			if (@class.fxorder_0.Status == ordStatus.FILLED && PartialRepeatedFill(@class.fxorder_0))
+			{
+				return false;
+			}
 			if (@class.fxorder_0.Status == ordStatus.FILLED && lstHistoryOrders != null && lstHistoryOrders.Exists(@class.method_0))
 			{
 				return false;
@@ -1366,6 +1376,11 @@ public partial class OneLegStrategy : GInterface3
 				{
 					if ((@class.fxorder_0.Status == ordStatus.CANCELED || @class.fxorder_0.Status == ordStatus.REJECTED) && @class.fxorder_0.FilledQty == 0.0)
 					{
+						if (fXOrder2 != null && fXOrder2.PartialPending)
+						{
+							PartialOnReject(@class.fxorder_0, fXOrder2, tInstrument);
+							return true;
+						}
 						if (!@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365367)) && !@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365349)))
 						{
 							ErrorCounter++;
@@ -1392,6 +1407,10 @@ public partial class OneLegStrategy : GInterface3
 					if (@class.fxorder_0.Status == ordStatus.FILLED)
 					{
 						int_21 = 0;
+					}
+					if (@class.fxorder_0.Status == ordStatus.FILLED && fXOrder2 != null && PartialOnFill(@class.fxorder_0, fXOrder2, tInstrument))
+					{
+						return true;
 					}
 					if (@class.fxorder_0.Status == ordStatus.FILLED && fXOrder2 != null)
 					{
@@ -1460,6 +1479,7 @@ public partial class OneLegStrategy : GInterface3
 						{
 							@class.fxorder_0.Volume = @class.fxorder_0.FilledQty;
 						}
+						PartialInit(@class.fxorder_0);
 						lstOpenedOrders.Add(@class.fxorder_0);
 						NewOrder = true;
 						orderLastSentTime = DateTime.Now;
@@ -1726,6 +1746,7 @@ public partial class OneLegStrategy : GInterface3
 							fXOrder2.RequestedPrice = Math.Round(double_5, tinstrument_0.Digits);
 						}
 						tinstrument_0.ProcessingOrder = true;
+						PartialClearInFlight(fXOrder);
 						fXOrder.ClientOrderId = Class439.smethod_0(-435416498);
 						fXOrder.TimeSent = DateTime.Now;
 						orderLastSentTime = DateTime.Now;
@@ -1763,6 +1784,10 @@ public partial class OneLegStrategy : GInterface3
 							}
 							WriteLog(text2);
 						}
+						break;
+					}
+					if (PartialCheck(fXOrder, tinstrument_0, num3, num4, double_5, double_6))
+					{
 						break;
 					}
 					if ((DateTime.Now - fXOrder.CreationDate).TotalMilliseconds < (double)SLDelay)
@@ -2019,6 +2044,7 @@ public partial class OneLegStrategy : GInterface3
 					lstInstruments[i].MaxSellDiff = lstInstruments[i].CurrSellDiff;
 				}
 			}
+			PartialFastDue(lstInstruments[i]);
 			if (copyFrom)
 			{
 				continue;
@@ -2292,6 +2318,7 @@ public partial class OneLegStrategy : GInterface3
 				fXOrder.Comment = empty2;
 				fXOrder.ExchangeOrderId = Class439.smethod_0(-435317707) + tickCount;
 				fXOrder.ClientOrderId = string.Empty;
+				PartialInit(fXOrder);
 				lstOpenedOrders.Add(fXOrder);
 				WriteLog(text3);
 				WriteLog(fXOrder.ToString() + Class439.smethod_0(-435325599));
@@ -2418,6 +2445,7 @@ public partial class OneLegStrategy : GInterface3
 			{
 				lstInstruments.FirstOrDefault(@class.method_1);
 			}
+			PartialClearInFlight(@class.fxorder_0);
 			if (!(SlowSession.TradeSession as GInterface0).CloseOrder(fXOrder))
 			{
 				@class.fxorder_0.ClientOrderId = string.Empty;

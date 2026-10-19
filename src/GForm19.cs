@@ -504,6 +504,7 @@ public sealed partial class GForm19 : Form
 		oneLegStrategy_0 = oneLegStrategy_1;
 		string_0 = string_1;
 		method_11();
+		PartialBox_Add();
 		gclass57_0 = gclass57_1;
 		method_0();
 		label_37.Visible = false;
@@ -604,6 +605,7 @@ public sealed partial class GForm19 : Form
 			comboBox_5.SelectedIndex = comboBox_5.FindStringExact(oneLegStrategy_0.masterStrategy);
 			numericUpDown_12.Value = oneLegStrategy_0.MaxOrdersTotal;
 			numericUpDown_13.Value = oneLegStrategy_0.Leverage;
+			PartialBox_Load();
 			numericUpDown_14.Value = oneLegStrategy_0.HardSLFactor;
 			checkBox_9.Checked = oneLegStrategy_0.RealComments;
 			if (oneLegStrategy_0.usedPrice == UsedPrice.TOB)
@@ -903,6 +905,7 @@ public sealed partial class GForm19 : Form
 		}
 		oneLegStrategy_0.MaxOrdersTotal = (int)numericUpDown_12.Value;
 		oneLegStrategy_0.Leverage = (int)numericUpDown_13.Value;
+		PartialBox_Apply();
 		oneLegStrategy_0.HardSLFactor = (int)numericUpDown_14.Value;
 		oneLegStrategy_0.RealComments = checkBox_9.Checked;
 		if (radioButton_4.Checked)

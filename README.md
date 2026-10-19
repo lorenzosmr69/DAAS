@@ -103,6 +103,30 @@ per-strategy net and deposits. Server calls run on the bot's thread, never on th
 `/update` checks for / installs a DAAS update (see *Updates*); a new release is also announced
 there by itself, with an *Update now* button.
 
+## OneLeg partial closes
+
+OneLeg can close part of every order. Settings (OneLeg window → Settings tab → *Partials*;
+`daas settings` / `daas set`; Telegram section *Partial closes*): `PartialCount` (partials per order,
+**0 = off, the default**), `PartialPercent` (% of the initial lot per partial), `PartialDelaySec`
+(first partial after opening), `PartialIntervalSec` (between partials), `PartialOnlyInProfit` +
+`PartialMinProfit` (wait until the order is that many points in profit), `PartialBreakEven` +
+`PartialBEOffset` (after the first partial, hidden stop to open price + offset).
+
+- Hidden SL/TP, trailing, min profit and the order lifetime are never suspended. If one of them is
+  due first it closes the whole order and the partial does not happen, so `PartialDelaySec` must be
+  shorter than the order lifetime (default 60 s).
+- Sessions: MT4, MT5, TradeLocker and FIX (a FIX partial is an opposite-side market order, like the
+  normal FIX close). Other sessions log it once and run without partials.
+- The partial size is rounded down to the symbol's lot step (0.01 when the broker's rules are not
+  known) and never raised to the minimum lot. A partial under the minimum lot, or one that would
+  leave less than the minimum, is skipped and partials stop for that order (logged once); it never
+  becomes a full close. A partial as large as the remaining volume closes the order normally.
+- A refused partial is retried once per second, at most 3 times per order, then that order gets no
+  more partials. Refusals do not count towards `MaxErrors`.
+- Each partial is its own record in `closed_orders.csv`.
+- Test: `dotnet run --project tests\oneleg-partials -c Release` after `.\build.ps1` (fake broker,
+  expects `ALL PASSED`).
+
 ## Rithmic
 
 `src/RithmicApiShim.cs` checks at run time which API the `rapiplus.dll` next to `DAAS.exe` offers.

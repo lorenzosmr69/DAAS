@@ -118,6 +118,34 @@ public class FXOrder
 
 	public double WaitProfit;
 
+	// Partial-close state (One Leg partial closes). PartialsDone and InitialVolume are saved with the
+	// open order; the others are runtime only.
+	public int PartialsDone;
+
+	public double InitialVolume;
+
+	public DateTime LastPartialTime = DateTime.MinValue;
+
+	public DateTime LastPartialAttempt = DateTime.MinValue;
+
+	// Volume of the partial close in flight (0 = none, or the pending close is a full close).
+	public double PartialRequestedVolume;
+
+	// A partial-close request (partial or finishing full close) is waiting for the broker.
+	public bool PartialPending;
+
+	// Refused partial-close requests for this order; at the cap the order gets no more partials.
+	public int PartialRejects;
+
+	// No more partial closes for this order (below the minimum lot, or refused too often).
+	public bool PartialStopped;
+
+	// History record of a partial close (the order itself is still open).
+	public bool IsPartialClose;
+
+	// Last reason logged for not doing a partial close (logged once per reason and order).
+	public string PartialSkipReason = string.Empty;
+
 	internal int int_10;
 
 	internal int int_11;
@@ -892,6 +920,8 @@ public class FXOrder
 		registryKey.SetValue(Class439.smethod_0(-435285363), SlippageOpen);
 		registryKey.SetValue(Class439.smethod_0(-435285360), LockOrderId);
 		registryKey.SetValue(Class439.smethod_0(-435321449), level);
+		registryKey.SetValue("PartialsDone", PartialsDone);
+		registryKey.SetValue("InitialVolume", InitialVolume.ToString("F8", System.Globalization.CultureInfo.InvariantCulture));
 	}
 
 	public void LoadFromRegistry(string AppKey)
@@ -930,6 +960,8 @@ public class FXOrder
 		SlippageOpen = int.Parse(registryKey.GetValue(Class439.smethod_0(-435285363), Class439.smethod_0(-435408758)).ToString());
 		LockOrderId = registryKey.GetValue(Class439.smethod_0(-435285360), string.Empty).ToString();
 		level = int.Parse(registryKey.GetValue(Class439.smethod_0(-435321449), Class439.smethod_0(-435408758)).ToString());
+		int.TryParse(registryKey.GetValue("PartialsDone", "0").ToString(), out PartialsDone);
+		double.TryParse(registryKey.GetValue("InitialVolume", "0").ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out InitialVolume);
 	}
 
 	public override string ToString()

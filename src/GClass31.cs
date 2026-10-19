@@ -1544,6 +1544,31 @@ public sealed class GClass31 : GInterface0
 		return num;
 	}
 
+	// Lot rules of a symbol as the broker publishes them; false when they are not available
+	// (max = 0 when there is no upper limit). Unlike method_14 this changes nothing.
+	public bool LotRules(string symbol, out double step, out double min, out double max)
+	{
+		step = 0.01;
+		min = 0.0;
+		max = 0.0;
+		try
+		{
+			SymGroup group = mt5API_0.Symbols.GetGroup(symbol);
+			if (group == null)
+			{
+				return false;
+			}
+			step = group.LotsStep;
+			min = group.MinLots;
+			max = group.MaxLots;
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
 	public async Task Connect()
 	{
 		concurrentDictionary_0.Clear();

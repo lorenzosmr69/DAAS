@@ -32,7 +32,7 @@ symbol lists; mapping/suffix settings translate names between brokers.
 
 | Type | What it is | Sessions | Instrument symbols |
 |---|---|---|---|
-| OneLeg | Latency arbitrage: trades at one broker when its price lags the fast feed by more than `DiffToOpen` | Fast, Slow | `Name` |
+| OneLeg | Latency arbitrage: trades at one broker when its price lags the fast feed by more than `DiffToOpen`. Optional partial closes (strategy setting `PartialCount` > 0, see below) | Fast, Slow | `Name` |
 | OneLegRC | OneLeg variant (`OneLegMartingale` code: adds recovery sizing - read its settings) | Fast, Slow | `Name` |
 | Lock, LockCL, LockCL2, LockCL3 | Lock arbitrage: opposite positions at two accounts against a fast feed; `--single` = one account; variants differ in closing logic | Fast, Slow1, Slow2 | `Name` |
 | CryptoLock | Lock arbitrage with a different symbol name per leg | Fast, Slow1, Slow2 | `Name1`, `Name2` |
@@ -45,6 +45,32 @@ symbol lists; mapping/suffix settings translate names between brokers.
 Descriptions of OneLegRC, the Lock variants, LPooling and BrightDuo/Trio are inferred from their
 code structure: read `daas settings` of a fresh instance and say what you could confirm.
 `ProfitTrailing` exists only as a name - it is not implemented.
+
+### OneLeg partial closes (strategy settings)
+
+`PartialCount` (0 = off, the default), `PartialPercent` (% of the initial lot per partial),
+`PartialDelaySec` (first partial after opening), `PartialIntervalSec` (between partials),
+`PartialOnlyInProfit` + `PartialMinProfit` (points; waits until reached), `PartialBreakEven` +
+`PartialBEOffset` (hidden S/L to open price + offset after the first partial). These are
+strategy settings, not instrument settings (`daas settings NAME`, section "Partial closes").
+
+- Hidden SL/TP, trailing, min profit and the instrument's `OrderLifeTime` are **not** suspended:
+  if one of them is due before a partial, it closes the whole order and the partial does not
+  happen. `OrderLifeTime` (default 60 s) counts from the opening, so `PartialDelaySec` has to be
+  shorter than it. After the partials, the rest keeps the normal exits.
+- Trade sessions: MT4, MT5, TradeLocker, FIX (on FIX a partial is an opposite-side market order;
+  check it on a hedging account first). Other sessions: logged once, no partials.
+- A partial smaller than the symbol's minimum lot (after rounding **down** to the lot step) is
+  skipped and partials stop for that order (logged once): `0.01` lots at 50 % gets no partial. It is
+  never rounded up and never becomes a full close. A partial as large as the remaining volume (for
+  example the second of two 50 %) closes the order normally. When the broker's lot rules are not
+  known (FIX, rules not loaded yet) a lot step of 0.01 is assumed.
+- A refused partial is retried (one try per second) up to 3 times per order, then that order gets
+  no more partials; refusals do not count towards `MaxErrors`.
+- Each partial is its own record in the closed-orders history, so `daas stats` / `daas deals`
+  count it as a trade of its own.
+- Example strategy settings: `"settings": { "PartialCount": "1", "PartialPercent": "50", "PartialDelaySec": "10" }`
+  (top-level `settings`, not an item).
 
 ## Known pitfalls (verified)
 

@@ -70,6 +70,7 @@ public sealed partial class MainForm
 		new string[] { "size", "📦 Size", "lot leverage accumulated maxorders volume" },
 		new string[] { "entry", "🎯 Entry", "diff open entry direction calcmethod usedprice level reverse" },
 		new string[] { "exit", "🚪 Exit", "stoploss takeprofit profit trail close exit tolerance" },
+		new string[] { "partial", "✂️ Partial closes", "" },
 		new string[] { "spread", "📐 Spread & offsets", "spread offset slippage comission commission bid ask" },
 		new string[] { "risk", "🛡 Risk", "equity maxerrors maxdelay loss lose hardsl disabletrading consecutive mintimesl sldelay" },
 		new string[] { "time", "⏰ Timing", "time pause lifetime delay" },
@@ -117,7 +118,15 @@ public sealed partial class MainForm
 		{ "HardSLFactor", "Hard SL factor" },
 		{ "SLDelay", "SL delay" },
 		{ "IgnoreMinTimeSL", "Ignore min time for SL" },
-		{ "RealComments", "Real order comments" }
+		{ "RealComments", "Real order comments" },
+		{ "PartialCount", "Partial closes per order (0 = off)" },
+		{ "PartialPercent", "Partial size (% of initial lot)" },
+		{ "PartialDelaySec", "First partial after (s)" },
+		{ "PartialIntervalSec", "Next partial every (s)" },
+		{ "PartialOnlyInProfit", "Partial only in profit" },
+		{ "PartialMinProfit", "Partial min profit (points)" },
+		{ "PartialBreakEven", "Break-even after 1st partial" },
+		{ "PartialBEOffset", "Break-even offset (points)" }
 	};
 
 	// Quick-pick values for string settings whose valid values are known from the app's dialogs.
@@ -133,6 +142,13 @@ public sealed partial class MainForm
 		}
 		return null;
 	}
+
+	// Strategy settings DAAS persists but that an older registry may not hold yet (OneLeg partial closes).
+	private static readonly string[] TgAlwaysPersisted = new string[]
+	{
+		"PartialCount", "PartialPercent", "PartialDelaySec", "PartialIntervalSec",
+		"PartialOnlyInProfit", "PartialMinProfit", "PartialBreakEven", "PartialBEOffset"
+	};
 
 	private readonly Dictionary<Type, List<TgSetting>> tgSettingsCache = new Dictionary<Type, List<TgSetting>>();
 
@@ -252,6 +268,18 @@ public sealed partial class MainForm
 		catch
 		{
 		}
+		if (!item && names.Count > 0)
+		{
+			// Saved by OneLegStrategy.saveToRegistry, but absent from a registry written by an older
+			// version until the strategy is saved once: list them anyway.
+			foreach (string v in TgAlwaysPersisted)
+			{
+				if (!names.ContainsKey(v))
+				{
+					names[v] = names.Count;
+				}
+			}
+		}
 		return names;
 	}
 
@@ -274,6 +302,10 @@ public sealed partial class MainForm
 		if (n == "spreadsl")
 		{
 			return "exit";
+		}
+		if (n.StartsWith("partial"))
+		{
+			return "partial";
 		}
 		for (int i = 1; i < TgSections.Length; i++)
 		{
