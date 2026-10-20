@@ -1892,9 +1892,7 @@ public sealed class GForm13 : Form
 		toolStripMenuItem_19.Click += toolStripMenuItem_19_Click;
 		timer_0.Interval = 500;
 		timer_0.Tick += timer_0_Tick;
-		imageList_0.ImageStream = (ImageListStreamer)componentResourceManager.GetObject(Class439.smethod_0(-435342638));
-		imageList_0.TransparentColor = Color.Transparent;
-		imageList_0.Images.SetKeyName(0, Class439.smethod_0(-435342657));
+		FormImages.LoadRunImage(imageList_0, componentResourceManager);
 		panel_0.Controls.Add(checkBox_0);
 		panel_0.Controls.Add(button_0);
 		panel_0.Controls.Add(button_1);

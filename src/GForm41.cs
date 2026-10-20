@@ -3056,9 +3056,7 @@ public sealed class GForm41 : Form
 		button_2.Text = Class439.smethod_0(-435342652);
 		button_2.UseVisualStyleBackColor = true;
 		button_2.Click += button_2_Click;
-		imageList_0.ImageStream = (ImageListStreamer)componentResourceManager.GetObject(Class439.smethod_0(-435342638));
-		imageList_0.TransparentColor = Color.Transparent;
-		imageList_0.Images.SetKeyName(0, Class439.smethod_0(-435342657));
+		FormImages.LoadRunImage(imageList_0, componentResourceManager);
 		button_3.Location = new Point(4, 4);
 		button_3.Name = Class439.smethod_0(-435342711);
 		button_3.Size = new Size(136, 28);

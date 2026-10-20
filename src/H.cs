@@ -1466,7 +1466,8 @@ public sealed partial class MainForm : Form
 
 	private static void smethod_20(Exception exception_0)
 	{
-		string contents = DateTime.Now.ToString(Class439.smethod_0(-435358548)) + Class439.smethod_0(-435358578) + exception_0.Message + Class439.smethod_0(-435358563) + exception_0.Data?.ToString() + Class439.smethod_0(-435358609) + exception_0.StackTrace + Class439.smethod_0(-435358608) + exception_0.Source;
+		// The original format ("dd-MM-yyyy HH:mm:ss.zzz") printed the UTC offset where milliseconds were meant.
+		string contents = DateTime.Now.ToString("dd-MM-yyyy HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + Class439.smethod_0(-435358578) + exception_0.Message + Class439.smethod_0(-435358563) + exception_0.Data?.ToString() + Class439.smethod_0(-435358609) + exception_0.StackTrace + Class439.smethod_0(-435358608) + exception_0.Source;
 		if (!Directory.Exists(string_15))
 		{
 			try
