@@ -286,6 +286,7 @@ public sealed partial class TradeLockerConnector
 					lag.Clear();
 					lagWholeSeconds = true;
 				}
+				ScanSendCancels(ws, bySid, bySymbol, received);
 				if ((DateTime.Now - lastSubscribe).TotalMilliseconds >= 1000.0)
 				{
 					lastSubscribe = DateTime.Now;
@@ -307,6 +308,7 @@ public sealed partial class TradeLockerConnector
 							firstSubscribe = DateTime.Now;
 						}
 					}
+					ScanSubscribePass(ws, bySid, bySymbol, received, refused, ref nextSid, ref firstSubscribe);
 				}
 				if ((DateTime.Now - lastKeepAlive).TotalSeconds >= 5.0)
 				{
@@ -373,10 +375,17 @@ public sealed partial class TradeLockerConnector
 					}
 					if (TryDecodeQuote(m, at, out double bid, out double ask, out long serverMs))
 					{
-						GClass47 sym = GetSymbolByName(name);
-						if (sym != null)
+						if (IsScanKey(name))
 						{
-							ApplyQuote(sym, bid, ask, -1.0, -1.0);
+							ApplyScanQuote(name, bid, ask);
+						}
+						else
+						{
+							GClass47 sym = GetSymbolByName(name);
+							if (sym != null)
+							{
+								ApplyQuote(sym, bid, ask, -1.0, -1.0);
+							}
 						}
 						if (quotes++ == 0)
 						{
@@ -416,7 +425,7 @@ public sealed partial class TradeLockerConnector
 					if (bySid.TryGetValue(streamId, out string name))
 					{
 						refused.Add(name);
-						WriteToLog("price stream refused " + name + " (" + text + "), polling it instead");
+						WriteToLog(IsScanKey(name) ? ("scan: price stream refused " + name.Substring(ScanKeyPrefix.Length) + " (" + text + ")") : ("price stream refused " + name + " (" + text + "), polling it instead"));
 					}
 					Unsubscribed(streamId, bySid, bySymbol, received);
 					break;

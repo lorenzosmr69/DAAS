@@ -82,7 +82,7 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` and `daasscan.py` |
-| `src/PriceRecorder.cs`, `src/MainForm.Scan.cs` | Price recorder for `daas scan` (which symbols are arbitrable) |
+| `src/PriceRecorder.cs`, `src/MainForm.Scan.cs`, `src/ScanSource.cs`, `src/TradeLocker.Scan.cs`, `src/FIX_API_Library/FIXConnect.Scan.cs` | `daas scan`: symbol discovery, scan-only price subscriptions, recorder |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
 | `skills/daas-setup/` | Claude Code skill for building strategy setups |
@@ -298,22 +298,32 @@ hypotheses, journal, report. Run it repeatedly with `/loop 2h /daas-lab <base st
 ### Price scan: which symbols are arbitrable
 
 ```
-daas scan start FAST SLOW [SYMBOL ...] [--minutes 60]   record both sessions' prices (default: all common symbols)
-daas scan / daas scan status         quotes recorded so far per symbol      daas scan stop / daas scan list
-daas scan report [SCAN] [--delay 350] [--hold 30] [--diff 80 | 80/160 | XAUUSD=80,NAS100=500] [--detail]
+daas scan symbols FAST SLOW                    symbols both can price (full lists where the connection gives one)
+daas scan start FAST SLOW [SYMBOL ...] [--minutes 60]   record (default: every symbol both offer, up to 40)
+daas scan / daas scan status / daas scan stop / daas scan list
+daas scan report [SCAN] --multiplier PERCENT [--hold 30] [--window 60] [--symbol S]
 ```
 
-`scan start` records the bid/ask of a fast price session and a slow broker session for the symbols both
-have (paired like OneLeg's auto mapping: US100 = NAS100), every quote with the time it reached DAAS, to
-`Scans\<time>_<fast>_vs_<slow>\` next to `DAAS.exe`. It only reads prices: no strategy is needed and
-nothing is traded; one scan at a time, at most 24 h. A symbol must be in both sessions' symbol lists
-(DAAS gets no prices for others).
+1. **Symbols.** `scan symbols` / `scan start` list every symbol each connection can price: TradeLocker's
+   whole instrument list, a cTrader FIX feed's SecurityList (`35=x`/`35=y`); other connection types use
+   the session's own symbols. They are paired like OneLeg's auto mapping (US100 = NAS100). Symbols a
+   session does not have are priced **for the scan only** (TradeLocker price stream, FIX market data
+   request): never added to the session, never seen by strategies, dropped when the scan ends, and
+   subscribed again after a reconnect while it runs.
+2. **Recording.** Both sides' bid/ask with the time each reached DAAS, to `Scans\<time>_<fast>_vs_<slow>\`
+   next to `DAAS.exe` (`scan.json` + one CSV per symbol). Nothing is traded; one scan at a time, max 24 h.
+3. **Spread** per symbol: the median broker spread of the recording.
+4. **DiffToOpen** = spread x `--multiplier` / 100 (spread 200, multiplier 200 -> 400), per symbol.
+5. **Signals**: OneLeg's difference (Standard method, points, slow spread included, offset = average gap
+   over `--window` s) above DiffToOpen, one paper position at a time, closed `--hold` s later at the
+   broker's prices of the moment: *Gross* points per trade, spread paid.
+6. **Slippage and fill time are real**: from the logs of the OneLeg strategies trading on the slow session
+   (recorded in `scan.json` at the start), per symbol, converted from each instrument's Digits. *Net* =
+   Gross - average entry slippage - average exit slippage. No real trades for a symbol: UNKNOWN, with the
+   slippage it could afford.
+7. **Latency**: how long each gap stays above the spread vs the real fill time; named as the reason when
+   gaps close before the fill and the result is negative (real slippage already contains its cost).
+8. **Result** per symbol with the reason: ARBITRABLE (Net > 0, 10+ signals, t >= 2), PROBABLY, UNKNOWN,
+   NOT ENOUGH DATA (under 10 signals in less than 60 min), NOT ARBITRABLE.
 
-`scan report` replays the recording the way OneLeg trades (Standard method, points, slow spread
-included, offset = average gap over `--window` seconds) and trades every signal on paper at the slow
-broker's price `--delay` ms later (its fill time: `Filled … (N ms)` in the session log), closed `--hold`
-seconds after. Per symbol: spreads, how far the slow price lags the fast one, signals per hour, win rate,
-points per trade if filled at once (*Instant*) and after the delay (*Net*), and a verdict (YES = 10+
-signals, Net > 0, t >= 2). It reads the files only, so it also works while DAAS is closed. Without
-`--diff` it tries multiples of the slow spread and shows the best; that choice flatters the result, so
-confirm a YES with a second scan.
+`scan report` reads the files only, so it also works while DAAS is closed.

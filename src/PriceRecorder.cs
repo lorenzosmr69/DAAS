@@ -21,7 +21,11 @@ internal sealed class PriceRecorder
 		public string Name;
 		public string Fast;
 		public string Slow;
+		// Slow broker digits; -1 when unknown (the report infers the point from the prices).
 		public int Digits;
+		// Priced for the scan only (not in the session's symbols).
+		public bool FastTemp;
+		public bool SlowTemp;
 		public long FastRows;
 		public long SlowRows;
 		public StreamWriter Writer;
@@ -52,6 +56,7 @@ internal sealed class PriceRecorder
 	private readonly Stopwatch clock = Stopwatch.StartNew();
 	private readonly double epochMs;
 	private readonly Action<PriceRecorder> finished;
+	private readonly JObject extra;
 	private volatile bool stopRequested;
 	private volatile bool done;
 	private DateTime stopped = DateTime.MinValue;
@@ -59,7 +64,7 @@ internal sealed class PriceRecorder
 
 	public bool Done => done;
 
-	public PriceRecorder(string baseDir, string fastSession, object fastSource, string slowSession, object slowSource, List<Pair> pairs, TimeSpan duration, Action<PriceRecorder> finished)
+	public PriceRecorder(string baseDir, string fastSession, object fastSource, string slowSession, object slowSource, List<Pair> pairs, TimeSpan duration, JObject extra, Action<PriceRecorder> finished)
 	{
 		FastSession = fastSession;
 		SlowSession = slowSession;
@@ -67,6 +72,7 @@ internal sealed class PriceRecorder
 		this.slowSource = slowSource;
 		Pairs = pairs;
 		this.finished = finished;
+		this.extra = extra ?? new JObject();
 		Started = DateTime.Now;
 		Ends = Started + duration;
 		epochMs = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -241,12 +247,18 @@ internal sealed class PriceRecorder
 			x["fast"] = p.Fast;
 			x["slow"] = p.Slow;
 			x["digits"] = p.Digits;
+			x["fast_temporary"] = p.FastTemp;
+			x["slow_temporary"] = p.SlowTemp;
 			x["file"] = Safe(p.Name) + ".csv";
 			x["fast_quotes"] = Interlocked.Read(ref p.FastRows);
 			x["slow_quotes"] = Interlocked.Read(ref p.SlowRows);
 			pairs.Add(x);
 		}
 		o["pairs"] = pairs;
+		foreach (JProperty kv in extra.Properties())
+		{
+			o[kv.Name] = kv.Value.DeepClone();
+		}
 		return o;
 	}
 }

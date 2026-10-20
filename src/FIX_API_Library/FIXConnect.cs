@@ -18,7 +18,7 @@ using Microsoft.Win32;
 
 namespace FIX_API_Library;
 
-public class FIXConnect : GInterface0
+public partial class FIXConnect : GInterface0
 {
 	[StructLayout(LayoutKind.Auto)]
 	private struct Struct135 : IAsyncStateMachine
@@ -1407,6 +1407,7 @@ public class FIXConnect : GInterface0
 									break;
 								}
 								case 'A':
+									ScanBeginLogon();
 									SentMessages.Clear();
 									Status = ConnectionStatus.CONNECTED;
 									if (this.OnConnectionStatusChanged != null)
@@ -1418,6 +1419,7 @@ public class FIXConnect : GInterface0
 									{
 										SubsribeAllSymbols();
 									}
+									ScanResubscribeAll();
 									if (_sessionType == SessionQualifier.TRADE && _Provider == FIXProvider.PRICEMARKETS)
 									{
 										SubsribeAllSymbols();
@@ -1468,6 +1470,10 @@ public class FIXConnect : GInterface0
 								}
 								case '3':
 								{
+									if (ScanOnReject(key_values, sessionLevel: true))
+									{
+										break;
+									}
 									if (_Provider == FIXProvider.EASYFIX && Status != ConnectionStatus.DISCONNECTED)
 									{
 										Status = ConnectionStatus.BROKEN;
@@ -1564,6 +1570,7 @@ public class FIXConnect : GInterface0
 									break;
 								}
 								case 'j':
+									ScanOnReject(key_values, sessionLevel: false);
 									ProcessBuisnessRejectMessage(key_values);
 									break;
 								case 'i':
@@ -1580,6 +1587,10 @@ public class FIXConnect : GInterface0
 								case 'Y':
 								{
 									string text2 = GetStrValue(key_values, Class439.smethod_0(-435279998), 0, string.Empty);
+									if (ScanIsScanSymbolReject(key_values))
+									{
+										break;
+									}
 									if (text2 == string.Empty)
 									{
 										string strValue = GetStrValue(key_values, Class439.smethod_0(-435280126), 0, string.Empty);
@@ -1589,6 +1600,9 @@ public class FIXConnect : GInterface0
 									this.OnSubscriptionFailed?.Invoke(this, text2);
 									break;
 								}
+								case 'y':
+									ScanOnSecurityList(key_values);
+									break;
 								}
 							}
 						}
@@ -1933,9 +1947,15 @@ public class FIXConnect : GInterface0
 		{
 			gClass = SymbolsList.GetSymbolByUnicnum(int.Parse(strValue));
 		}
+		bool isScanSymbol = false;
 		if (gClass == null)
 		{
-			return;
+			gClass = ScanFindSymbol(strValue3);
+			if (gClass == null)
+			{
+				return;
+			}
+			isScanSymbol = true;
 		}
 		if (_Provider != FIXProvider.XTRD || snapshot)
 		{
@@ -2056,7 +2076,14 @@ public class FIXConnect : GInterface0
 		}
 		try
 		{
-			this.OnNewQuote?.Invoke(this, gClass);
+			if (isScanSymbol)
+			{
+				ScanRaiseQuote(gClass);
+			}
+			else
+			{
+				this.OnNewQuote?.Invoke(this, gClass);
+			}
 		}
 		catch (Exception ex)
 		{

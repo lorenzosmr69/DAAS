@@ -93,6 +93,8 @@ public sealed partial class MainForm
 			return Cli_SessionSymbolRemove(req);
 		case "symbols":
 			return Cli_Symbols((string)req["session"], (string)req["filter"], (int?)req["limit"] ?? 0);
+		case "scan-discover":
+			return Cli_ScanDiscover(req);
 		case "scan-start":
 			return Cli_ScanStart(req);
 		case "scan-stop":
