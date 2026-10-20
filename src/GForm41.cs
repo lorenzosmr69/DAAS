@@ -11,7 +11,7 @@ using DAAS.Strategies;
 using DAAS.Strategies.LPooling;
 using FXCommonObjects;
 
-public sealed class GForm41 : Form
+public sealed partial class GForm41 : Form
 {
 	private sealed class Class472
 	{
@@ -517,6 +517,7 @@ public sealed class GForm41 : Form
 		method_5();
 		gclass57_0 = gclass57_1;
 		method_0();
+		AutoMap_Init();
 		Text = Class439.smethod_0(-435314629) + lpoolingStrategy_1.label;
 		GClass30.smethod_10(dataGridView_4);
 		GClass30.smethod_10(dataGridView_2);
@@ -857,6 +858,7 @@ public sealed class GForm41 : Form
 			lpoolingStrategy_0.allowEquityLoss2 = checkBox_9.Checked;
 			lpoolingStrategy_0.CreateMappingList(lpoolingStrategy_0.MappingList1, lpoolingStrategy_0.Mapping1);
 			lpoolingStrategy_0.CreateMappingList(lpoolingStrategy_0.MappingList2, lpoolingStrategy_0.Mapping2);
+			AutoMap_Apply();
 			lpoolingStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_2.Value.Hour, dateTimePicker_2.Value.Minute, 0);
 			lpoolingStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, 0);
 			lpoolingStrategy_0.CloseOnMonday = checkBox_5.Checked;

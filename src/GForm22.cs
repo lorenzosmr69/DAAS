@@ -14,7 +14,7 @@ using DAAS.Strategies;
 using DAAS.Strategies.OneLegMartingale;
 using FXCommonObjects;
 
-public sealed class GForm22 : Form
+public sealed partial class GForm22 : Form
 {
 	private sealed class Class328
 	{
@@ -558,6 +558,7 @@ public sealed class GForm22 : Form
 		checkBox_12.Visible = false;
 		Text = gclass57_0.method_3(Class439.smethod_0(-435315569)) + Class439.smethod_0(-435406247) + oneLegRCStrategy_1.label;
 		GClass30.smethod_10(dataGridView_2);
+		Extras_Init();
 		GClass30.smethod_10(dataGridView_0);
 		GClass30.smethod_10(dataGridView_1);
 		DataGridViewComboBoxColumn obj = dataGridView_2.Columns[dataGridViewComboBoxColumn_2.DisplayIndex] as DataGridViewComboBoxColumn;
@@ -921,6 +922,7 @@ public sealed class GForm22 : Form
 		oneLegRCStrategy_0.ReverseTrading = checkBox_4.Checked;
 		oneLegRCStrategy_0.UseNewsFilter = checkBox_3.Checked;
 		oneLegRCStrategy_0.CreateMappingList();
+		Extras_Apply();
 		if (comboBox_4.Text == Class439.smethod_0(-435369017))
 		{
 			oneLegRCStrategy_0.MaxEquityLossPercent = (int)numericUpDown_6.Value;

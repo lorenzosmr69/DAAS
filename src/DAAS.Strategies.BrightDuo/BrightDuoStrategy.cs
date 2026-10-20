@@ -16,7 +16,7 @@ using mtapi.mt5;
 
 namespace DAAS.Strategies.BrightDuo;
 
-public class BrightDuoStrategy : GInterface3
+public partial class BrightDuoStrategy : GInterface3
 {
 	private sealed class Class564
 	{
@@ -1779,6 +1779,7 @@ public class BrightDuoStrategy : GInterface3
 		}
 		CreateMappingList(MappingList1, Mapping1);
 		CreateMappingList(MappingList2, Mapping2);
+		RefreshAutoMapping();
 		pendingAlerts = srcStrategy.pendingAlerts;
 	}
 
@@ -1856,6 +1857,7 @@ public class BrightDuoStrategy : GInterface3
 			Mapping1 = registryKey.GetValue(Class439.smethod_0(-435366114), string.Empty).ToString();
 			suffix2 = registryKey.GetValue(Class439.smethod_0(-435366167), string.Empty).ToString();
 			Mapping2 = registryKey.GetValue(Class439.smethod_0(-435366149), string.Empty).ToString();
+			AutoMapping = !bool.TryParse(registryKey.GetValue("AutoMapping", "True").ToString(), out bool autoMapping) || autoMapping;
 			UseNewsFilter = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366198), Class439.smethod_0(-435413510)).ToString());
 			EnableEquityControl = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366178), Class439.smethod_0(-435413510)).ToString());
 			TotalInitialEquity = double.Parse(registryKey.GetValue(Class439.smethod_0(-435366236), Class439.smethod_0(-435408758)).ToString());
@@ -1900,6 +1902,7 @@ public class BrightDuoStrategy : GInterface3
 			method_15(Key);
 			CreateMappingList(MappingList1, Mapping1);
 			CreateMappingList(MappingList2, Mapping2);
+			RefreshAutoMapping();
 			GClass30.smethod_13(label, ActivityLog, Class439.smethod_0(-435360175));
 		}
 		catch (Exception ex)
@@ -1950,6 +1953,7 @@ public class BrightDuoStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435366132), suffix1);
 			registryKey.SetValue(Class439.smethod_0(-435366114), Mapping1);
 			registryKey.SetValue(Class439.smethod_0(-435366167), suffix2);
+			registryKey.SetValue("AutoMapping", AutoMapping);
 			registryKey.SetValue(Class439.smethod_0(-435366149), Mapping2);
 			registryKey.SetValue(Class439.smethod_0(-435366198), UseNewsFilter);
 			registryKey.SetValue(Class439.smethod_0(-435366178), EnableEquityControl);
@@ -3039,6 +3043,10 @@ public class BrightDuoStrategy : GInterface3
 	{
 		try
 		{
+			if (AutoMapping)
+			{
+				RefreshAutoMappingIfDue();
+			}
 			for (int i = 0; i < lstInstruments.Count; i++)
 			{
 				if (fxsession_0 == SlowSession1 && gclass47_0.Name.Equals(GetNameForInstrument(lstInstruments[i].Name, suffix1, MappingList1, useSlash1)))
@@ -3571,7 +3579,8 @@ public class BrightDuoStrategy : GInterface3
 		}
 		for (int i = 0; i < lstInstruments.Count; i++)
 		{
-			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name))
+			string autoName = AutoMapping ? AutoFastInstrument(Symbol.Name) : null;
+			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name) && (autoName == null || lstInstruments[i].Name != autoName))
 			{
 				continue;
 			}
@@ -4377,7 +4386,7 @@ public class BrightDuoStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(text, MappingList) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -4409,7 +4418,7 @@ public class BrightDuoStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(text2, MappingList) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -4451,6 +4460,7 @@ public class BrightDuoStrategy : GInterface3
 		}
 		useSlash1 = SlowSession1 != null && SlowSession1.QuotesSession != null && (SlowSession1.QuotesSession as GInterface0).SymbolsList.Exists(Class569.class569_0.method_0);
 		useSlash2 = SlowSession2 != null && SlowSession2.QuotesSession != null && (SlowSession2.QuotesSession as GInterface0).SymbolsList.Exists(Class569.class569_0.method_1);
+		RefreshAutoMapping();
 		int_31 = 0;
 		int_32 = 0;
 		method_9();
@@ -4692,6 +4702,7 @@ public class BrightDuoStrategy : GInterface3
 				SlowSession2 = Sessions;
 			}
 		}
+		RefreshAutoMapping();
 	}
 
 	public List<FXOrder> GetOpenedOrdersByInstrument(BrightDuoInstrument instr)

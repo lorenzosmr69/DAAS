@@ -15,7 +15,7 @@ using RegistryUtilities;
 
 namespace DAAS.Strategies.LPooling;
 
-public class LPoolingStrategy : RegistrySaver, GInterface3
+public partial class LPoolingStrategy : RegistrySaver, GInterface3
 {
 	private sealed class Class613
 	{
@@ -2225,13 +2225,14 @@ public class LPoolingStrategy : RegistrySaver, GInterface3
 		{
 			return;
 		}
+		string autoName = AutoMapping ? AutoFastInstrument(Symbol.Name) : null;
 		double num = double.MaxValue;
 		double num2 = double.MaxValue;
 		double num3 = double.MaxValue;
 		double num4 = double.MaxValue;
 		for (int i = 0; i < lstInstruments.Count; i++)
 		{
-			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name))
+			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name) && !(autoName != null && lstInstruments[i].Name == autoName))
 			{
 				continue;
 			}
@@ -2704,7 +2705,7 @@ public class LPoolingStrategy : RegistrySaver, GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(MappingList, text) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -2745,6 +2746,7 @@ public class LPoolingStrategy : RegistrySaver, GInterface3
 		}
 		useSlash1 = SlowSession1 != null && SlowSession1.QuotesSession != null && (SlowSession1.QuotesSession as GInterface0).SymbolsList.Exists(Class616.class616_0.method_6);
 		useSlash2 = SlowSession2 != null && SlowSession2.QuotesSession != null && (SlowSession2.QuotesSession as GInterface0).SymbolsList.Exists(Class616.class616_0.method_7);
+		RefreshAutoMapping();
 	}
 
 	public void stop()
@@ -2781,6 +2783,7 @@ public class LPoolingStrategy : RegistrySaver, GInterface3
 				SlowSession2 = Sessions;
 			}
 		}
+		RefreshAutoMapping();
 	}
 
 	public void WriteLog(string LogRecord)

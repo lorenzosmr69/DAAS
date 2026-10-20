@@ -13,7 +13,7 @@ using DAAS.Strategies;
 using FXCommonObjects;
 using ns0;
 
-public sealed class GForm25 : Form
+public sealed partial class GForm25 : Form
 {
 	private sealed class Class346
 	{
@@ -766,6 +766,7 @@ public sealed class GForm25 : Form
 			label_47.Visible = false;
 			numericUpDown_22.Visible = false;
 		}
+		AutoMap_Init();
 		if (cryptoLockStrategy_0 != null)
 		{
 			method_2();
@@ -1316,6 +1317,7 @@ public sealed class GForm25 : Form
 		}
 		cryptoLockStrategy_0.CreateMappingList(cryptoLockStrategy_0.MappingList1, cryptoLockStrategy_0.Mapping1);
 		cryptoLockStrategy_0.CreateMappingList(cryptoLockStrategy_0.MappingList2, cryptoLockStrategy_0.Mapping2);
+		AutoMap_Apply();
 		cryptoLockStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_2.Value.Hour, dateTimePicker_2.Value.Minute, dateTimePicker_2.Value.Second);
 		cryptoLockStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, dateTimePicker_1.Value.Second);
 		cryptoLockStrategy_0.MinOrdLifetime = (int)numericUpDown_7.Value;

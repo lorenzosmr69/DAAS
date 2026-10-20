@@ -16,7 +16,7 @@ using mtapi.mt5;
 
 namespace DAAS.Strategies.BrightTrio;
 
-public class BrightTrioStrategy : GInterface3
+public partial class BrightTrioStrategy : GInterface3
 {
 	private sealed class Class576
 	{
@@ -2002,7 +2002,7 @@ public class BrightTrioStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(MappingList, text) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -2034,7 +2034,7 @@ public class BrightTrioStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(MappingList, text2) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -2084,6 +2084,7 @@ public class BrightTrioStrategy : GInterface3
 		useSlash1 = SlowSession1 != null && SlowSession1.QuotesSession != null && (SlowSession1.QuotesSession as GInterface0).SymbolsList.Exists(Class582.class582_0.method_0);
 		useSlash2 = SlowSession2 != null && SlowSession2.QuotesSession != null && (SlowSession2.QuotesSession as GInterface0).SymbolsList.Exists(Class582.class582_0.method_1);
 		useSlash3 = SlowSession3 != null && SlowSession3.QuotesSession != null && (SlowSession3.QuotesSession as GInterface0).SymbolsList.Exists(Class582.class582_0.method_2);
+		RefreshAutoMapping();
 		int_28 = 0;
 		int_29 = 0;
 		int_30 = 0;
@@ -3104,6 +3105,7 @@ public class BrightTrioStrategy : GInterface3
 			Mapping2 = registryKey.GetValue(Class439.smethod_0(-435366149), string.Empty).ToString();
 			suffix3 = registryKey.GetValue(Class439.smethod_0(-435348439), string.Empty).ToString();
 			Mapping3 = registryKey.GetValue(Class439.smethod_0(-435348421), string.Empty).ToString();
+			AutoMapping = !bool.TryParse(registryKey.GetValue("AutoMapping", "True").ToString(), out bool autoMapping) || autoMapping;
 			UseNewsFilter = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366198), Class439.smethod_0(-435413510)).ToString());
 			EnableEquityControl = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366178), Class439.smethod_0(-435413510)).ToString());
 			TotalInitialEquity = double.Parse(registryKey.GetValue(Class439.smethod_0(-435366236), Class439.smethod_0(-435408758)).ToString());
@@ -3209,6 +3211,7 @@ public class BrightTrioStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435366149), Mapping2);
 			registryKey.SetValue(Class439.smethod_0(-435348439), suffix3);
 			registryKey.SetValue(Class439.smethod_0(-435348421), Mapping3);
+			registryKey.SetValue("AutoMapping", AutoMapping);
 			registryKey.SetValue(Class439.smethod_0(-435366198), UseNewsFilter);
 			registryKey.SetValue(Class439.smethod_0(-435366178), EnableEquityControl);
 			registryKey.SetValue(Class439.smethod_0(-435366236), TotalInitialEquity);
@@ -3443,6 +3446,7 @@ public class BrightTrioStrategy : GInterface3
 				SlowSession3 = Sessions;
 			}
 		}
+		RefreshAutoMapping();
 	}
 
 	public List<FXOrder> GetOpenedOrdersByInstrument(BrightTrioInstrument instr)
@@ -4970,9 +4974,10 @@ public class BrightTrioStrategy : GInterface3
 		{
 			return;
 		}
+		string autoName = AutoMapping ? AutoFastInstrument(Symbol.Name) : null;
 		for (int i = 0; i < lstInstruments.Count; i++)
 		{
-			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name))
+			if (!(lstInstruments[i].Name == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name == Symbol.Name) && !(autoName != null && lstInstruments[i].Name == autoName))
 			{
 				continue;
 			}

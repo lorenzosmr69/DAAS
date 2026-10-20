@@ -14,7 +14,7 @@ using DAAS.Strategies;
 using DAAS.Strategies.BrightTrio;
 using FXCommonObjects;
 
-public sealed class GForm51 : Form
+public sealed partial class GForm51 : Form
 {
 	private sealed class Class550
 	{
@@ -792,6 +792,7 @@ public sealed class GForm51 : Form
 		brightTrioStrategy_0 = brightTrioStrategy_1;
 		string_0 = string_1;
 		method_7();
+		Extras_Init();
 		dataGridView_0.CellValueChanged -= dataGridView_0_CellValueChanged;
 		gclass57_0 = gclass57_1;
 		method_0();
@@ -1349,6 +1350,7 @@ public sealed class GForm51 : Form
 				brightTrioStrategy_0.CreateMappingList(brightTrioStrategy_0.MappingList1, brightTrioStrategy_0.Mapping1);
 				brightTrioStrategy_0.CreateMappingList(brightTrioStrategy_0.MappingList2, brightTrioStrategy_0.Mapping2);
 				brightTrioStrategy_0.CreateMappingList(brightTrioStrategy_0.MappingList3, brightTrioStrategy_0.Mapping3);
+				Extras_Apply();
 				brightTrioStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_2.Value.Hour, dateTimePicker_2.Value.Minute, dateTimePicker_2.Value.Second);
 				brightTrioStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, dateTimePicker_1.Value.Second);
 				brightTrioStrategy_0.MinOrdLifetime = (int)numericUpDown_17.Value;

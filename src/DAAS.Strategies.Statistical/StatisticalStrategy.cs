@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 namespace DAAS.Strategies.Statistical;
 
-public class StatisticalStrategy : GInterface3
+public partial class StatisticalStrategy : GInterface3
 {
 	private sealed class Class670
 	{
@@ -1198,6 +1198,7 @@ public class StatisticalStrategy : GInterface3
 				SlowSession2 = Sessions;
 			}
 		}
+		RefreshAutoMapping();
 	}
 
 	public void editParameters(List<object> arbStrategies, List<FXSession> SessionsList, string Permissions, GClass57 pGlobalTranslater)
@@ -1455,6 +1456,7 @@ public class StatisticalStrategy : GInterface3
 		{
 			return;
 		}
+		AutoMapTick();
 		for (int i = 0; i < lstPairs.Count; i++)
 		{
 			if (session == SlowSession1 && Symbol.Name == lstPairs[i].RealName1)
@@ -1543,6 +1545,7 @@ public class StatisticalStrategy : GInterface3
 	{
 		if (SlowSession1 != null && SlowSession2 != null)
 		{
+			RefreshAutoMapping();
 			int num = 0;
 			while (true)
 			{
@@ -1646,6 +1649,7 @@ public class StatisticalStrategy : GInterface3
 		dateTime_2 = DateTime.MinValue;
 		useSlash1 = SlowSession1 != null && SlowSession1.QuotesSession != null && (SlowSession1.QuotesSession as GInterface0).SymbolsList.Exists(Class673.class673_0.method_0);
 		useSlash2 = SlowSession2 != null && SlowSession2.QuotesSession != null && (SlowSession2.QuotesSession as GInterface0).SymbolsList.Exists(Class673.class673_0.method_1);
+		RefreshAutoMapping();
 		foreach (StatisticalPair lstPair in lstPairs)
 		{
 			lstPair.InitArrays();
@@ -2157,7 +2161,7 @@ public class StatisticalStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return AutoSlowName(name, MappingList) ?? result;
 		}
 		return array[1];
 	}

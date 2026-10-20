@@ -17,7 +17,7 @@ using Microsoft.Win32;
 
 namespace ns0;
 
-public class CryptoLockStrategy : GInterface3
+public partial class CryptoLockStrategy : GInterface3
 {
 	private sealed class Class686
 	{
@@ -2295,6 +2295,7 @@ public class CryptoLockStrategy : GInterface3
 			Mapping1 = registryKey.GetValue(Class439.smethod_0(-435366114), string.Empty).ToString();
 			suffix2 = registryKey.GetValue(Class439.smethod_0(-435366167), string.Empty).ToString();
 			Mapping2 = registryKey.GetValue(Class439.smethod_0(-435366149), string.Empty).ToString();
+			AutoMapping = !bool.TryParse(registryKey.GetValue("AutoMapping", "True").ToString(), out bool autoMapping) || autoMapping;
 			UseNewsFilter = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366198), Class439.smethod_0(-435413510)).ToString());
 			EnableEquityControl = bool.Parse(registryKey.GetValue(Class439.smethod_0(-435366178), Class439.smethod_0(-435413510)).ToString());
 			TotalInitialEquity = double.Parse(registryKey.GetValue(Class439.smethod_0(-435366236), Class439.smethod_0(-435408758)).ToString());
@@ -2395,6 +2396,7 @@ public class CryptoLockStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435366114), Mapping1);
 			registryKey.SetValue(Class439.smethod_0(-435366167), suffix2);
 			registryKey.SetValue(Class439.smethod_0(-435366149), Mapping2);
+			registryKey.SetValue("AutoMapping", AutoMapping);
 			registryKey.SetValue(Class439.smethod_0(-435366198), UseNewsFilter);
 			registryKey.SetValue(Class439.smethod_0(-435366178), EnableEquityControl);
 			registryKey.SetValue(Class439.smethod_0(-435366236), TotalInitialEquity);
@@ -4438,9 +4440,11 @@ public class CryptoLockStrategy : GInterface3
 		{
 			return;
 		}
+		string autoName1 = AutoMapping ? AutoFastInstrument(0, Symbol.Name) : null;
+		string autoName2 = AutoMapping ? AutoFastInstrument(1, Symbol.Name) : null;
 		for (int i = 0; i < lstInstruments.Count; i++)
 		{
-			if (lstInstruments[i].Name1 == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty) || lstInstruments[i].Name1 == Symbol.Name)
+			if (lstInstruments[i].Name1 == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty) || lstInstruments[i].Name1 == Symbol.Name || (autoName1 != null && lstInstruments[i].Name1 == autoName1))
 			{
 				lstInstruments[i].CurrSpreadFast1 = (Symbol.double_5 - Symbol.double_4) / Math.Pow(10.0, -lstInstruments[i].Digits);
 				if (Math.Abs(lstInstruments[i].CurrAsk1) > 1E-05 && Math.Abs(lstInstruments[i].CurrBid1) > 1E-05)
@@ -4485,7 +4489,7 @@ public class CryptoLockStrategy : GInterface3
 					method_11(lstInstruments[i], Symbol.double_4, Symbol.double_5, 0);
 				}
 			}
-			if (!(lstInstruments[i].Name2 == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name2 == Symbol.Name))
+			if (!(lstInstruments[i].Name2 == Symbol.Name.Replace(Class439.smethod_0(-435412735), string.Empty)) && !(lstInstruments[i].Name2 == Symbol.Name) && !(autoName2 != null && lstInstruments[i].Name2 == autoName2))
 			{
 				continue;
 			}
@@ -5404,7 +5408,7 @@ public class CryptoLockStrategy : GInterface3
 				num++;
 				continue;
 			}
-			return result;
+			return (AutoMapping ? AutoSlowName(MappingList, text) : null) ?? result;
 		}
 		return array[1];
 	}
@@ -5461,6 +5465,7 @@ public class CryptoLockStrategy : GInterface3
 		}
 		useSlash1 = SlowSession1 != null && SlowSession1.QuotesSession != null && (SlowSession1.QuotesSession as GInterface0).SymbolsList.Exists(Class692.class692_0.method_2);
 		useSlash2 = SlowSession2 != null && SlowSession2.QuotesSession != null && (SlowSession2.QuotesSession as GInterface0).SymbolsList.Exists(Class692.class692_0.method_3);
+		RefreshAutoMapping();
 		int_34 = 0;
 		int_35 = 0;
 		method_12();
@@ -5664,6 +5669,7 @@ public class CryptoLockStrategy : GInterface3
 				SlowSession2 = Sessions;
 			}
 		}
+		RefreshAutoMapping();
 	}
 
 	public List<FXOrder> GetOpenedOrdersByInstrument(TLockInstrument instr)

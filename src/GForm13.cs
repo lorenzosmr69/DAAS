@@ -8,7 +8,7 @@ using DAAS.Strategies;
 using DAAS.Strategies.Statistical;
 using FXCommonObjects;
 
-public sealed class GForm13 : Form
+public sealed partial class GForm13 : Form
 {
 	private sealed class Class248
 	{
@@ -473,6 +473,7 @@ public sealed class GForm13 : Form
 		comboBox_1.ValueMember = Class439.smethod_0(-435369967);
 		comboBox_0.DisplayMember = Class439.smethod_0(-435369967);
 		comboBox_0.ValueMember = Class439.smethod_0(-435369967);
+		AutoMap_Init();
 		if (statisticalStrategy_0 != null)
 		{
 			checkBox_1.Checked = statisticalStrategy_0.singleSession;
@@ -802,8 +803,10 @@ public sealed class GForm13 : Form
 			statisticalStrategy_0.UTCOffset1 = (int)numericUpDown_2.Value;
 			statisticalStrategy_0.UTCOffset2 = (int)numericUpDown_3.Value;
 		}
+		AutoMap_Apply();
 		statisticalStrategy_0.CreateMappingList(statisticalStrategy_0.MappingList1, statisticalStrategy_0.Mapping1);
 		statisticalStrategy_0.CreateMappingList(statisticalStrategy_0.MappingList2, statisticalStrategy_0.Mapping2);
+		statisticalStrategy_0.RefreshAutoMapping();
 		statisticalStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_2.Value.Hour, dateTimePicker_2.Value.Minute, 0);
 		statisticalStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, 0);
 		statisticalStrategy_0.MinOrdLifetime = (int)numericUpDown_1.Value;

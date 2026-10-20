@@ -83,6 +83,7 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` and `daasscan.py` |
 | `src/PriceRecorder.cs`, `src/MainForm.Scan.cs`, `src/ScanSource.cs`, `src/TradeLocker.Scan.cs`, `src/FIX_API_Library/FIXConnect.Scan.cs` | `daas scan`: symbol discovery, scan-only price subscriptions, recorder |
+| `src/SymbolAutoMap.cs`, `src/StrategyAutoMap.cs`, `src/**/*Strategy.AutoMap.cs`, `src/GForm*.AutoMap.cs` | Automatic symbol mapping (matcher, shared per-strategy helper, strategy and window hooks) |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
 | `skills/daas-setup/` | Claude Code skill for building strategy setups |
@@ -128,6 +129,18 @@ OneLeg can close part of every order. Settings (OneLeg window â†’ Settings tab â
 - Each partial is its own record in `closed_orders.csv`.
 - Test: `dotnet run --project tests\oneleg-partials -c Release` after `.\build.ps1` (fake broker,
   expects `ALL PASSED`).
+
+## Automatic symbol mapping
+
+OneLeg, OneLegRC, Lock / LockCL / LockCL2 / LockCL3, CryptoLock, BrightDuo, BrightTrio, LPooling and
+Statistical match each instrument name to every session's own symbol list when a session spells it
+differently: broker suffixes (`XAUUSD.r`, `US30.cash`, `EURUSDm`), slashes, and aliases (`DJ30` = `US30`,
+`NAS100` = `US100`, `GOLD` = `XAUUSD`, `XBTUSD` = `BTCUSD`; list in `src/SymbolAutoMap.cs`). A line in a
+side's Mapping box always wins. Setting `AutoMapping` (default on): the *Auto-map* box next to the suffix in
+each strategy window, `daas set NAME AutoMapping on|off`, or Telegram settings. The strategy log shows what
+was matched (`Auto mapping: BTCUSD = BTCUSD.r on MockS1, ...`); the map is rebuilt every 30 s while it
+runs. Shared logic: `src/StrategyAutoMap.cs`; Hedge, HybridHedge and Triangular name each session's symbol
+explicitly and do not use it.
 
 ## Rithmic
 

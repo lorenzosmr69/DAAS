@@ -14,7 +14,7 @@ using DAAS.Strategies.Lock;
 using FXCommonObjects;
 using InstrumentsManagement;
 
-public sealed class GForm32 : Form
+public sealed partial class GForm32 : Form
 {
 	private sealed class Class404
 	{
@@ -741,6 +741,7 @@ public sealed class GForm32 : Form
 		GClass30.smethod_10(dataGridView_3);
 		GClass30.smethod_10(dataGridView_1);
 		GClass30.smethod_10(dataGridView_4);
+		AutoMap_Init();
 		DataGridViewComboBoxColumn obj = dataGridView_2.Columns[dataGridViewComboBoxColumn_1.DisplayIndex] as DataGridViewComboBoxColumn;
 		obj.Items.Add(Class439.smethod_0(-435408758));
 		obj.Items.Add(Class439.smethod_0(-435416498));
@@ -1357,6 +1358,7 @@ public sealed class GForm32 : Form
 		}
 		lockStrategy_0.CreateMappingList(lockStrategy_0.MappingList1, lockStrategy_0.Mapping1);
 		lockStrategy_0.CreateMappingList(lockStrategy_0.MappingList2, lockStrategy_0.Mapping2);
+		AutoMap_Apply();
 		lockStrategy_0.TimeToStartTrade = new TimeSpan(0, dateTimePicker_2.Value.Hour, dateTimePicker_2.Value.Minute, dateTimePicker_2.Value.Second);
 		lockStrategy_0.TimeToStopTrade = new TimeSpan(0, dateTimePicker_1.Value.Hour, dateTimePicker_1.Value.Minute, dateTimePicker_1.Value.Second);
 		lockStrategy_0.MinOrdLifetime = (int)numericUpDown_7.Value;

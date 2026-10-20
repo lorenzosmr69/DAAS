@@ -2709,7 +2709,7 @@ public partial class OneLegStrategy : GInterface3
 		{
 			MappingList.Add(array[i]);
 		}
-		autoMapBuiltAt = DateTime.MinValue;
+		AutoMap.Invalidate();
 	}
 
 	public void AssignSessions(List<FXSession> SessionsList)
