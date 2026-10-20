@@ -81,7 +81,8 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/InstanceSeparation.cs` | Instance name for side-by-side copies (`instance.txt` / `DAAS_INSTANCE`) |
 | `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
-| `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` |
+| `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` and `daasscan.py` |
+| `src/PriceRecorder.cs`, `src/MainForm.Scan.cs` | Price recorder for `daas scan` (which symbols are arbitrable) |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
 | `skills/daas-setup/` | Claude Code skill for building strategy setups |
@@ -293,3 +294,26 @@ order comments and start stopped with auto-start off. The experiment journal is
 `skills/daas-lab/SKILL.md` is a Claude Code skill (copy to `~/.claude/skills/daas-lab/`) that runs
 one iteration of the loop: control + single-change variants, evaluation, retire / keep, new
 hypotheses, journal, report. Run it repeatedly with `/loop 2h /daas-lab <base strategy>`.
+
+### Price scan: which symbols are arbitrable
+
+```
+daas scan start FAST SLOW [SYMBOL ...] [--minutes 60]   record both sessions' prices (default: all common symbols)
+daas scan / daas scan status         quotes recorded so far per symbol      daas scan stop / daas scan list
+daas scan report [SCAN] [--delay 350] [--hold 30] [--diff 80 | 80/160 | XAUUSD=80,NAS100=500] [--detail]
+```
+
+`scan start` records the bid/ask of a fast price session and a slow broker session for the symbols both
+have (paired like OneLeg's auto mapping: US100 = NAS100), every quote with the time it reached DAAS, to
+`Scans\<time>_<fast>_vs_<slow>\` next to `DAAS.exe`. It only reads prices: no strategy is needed and
+nothing is traded; one scan at a time, at most 24 h. A symbol must be in both sessions' symbol lists
+(DAAS gets no prices for others).
+
+`scan report` replays the recording the way OneLeg trades (Standard method, points, slow spread
+included, offset = average gap over `--window` seconds) and trades every signal on paper at the slow
+broker's price `--delay` ms later (its fill time: `Filled … (N ms)` in the session log), closed `--hold`
+seconds after. Per symbol: spreads, how far the slow price lags the fast one, signals per hour, win rate,
+points per trade if filled at once (*Instant*) and after the delay (*Net*), and a verdict (YES = 10+
+signals, Net > 0, t >= 2). It reads the files only, so it also works while DAAS is closed. Without
+`--diff` it tries multiples of the slow spread and shows the best; that choice flatters the result, so
+confirm a YES with a second scan.

@@ -77,6 +77,7 @@ from datetime import datetime, timedelta
 from tabulate import tabulate
 
 import daaslab as lab
+import daasscan as scan
 
 PIPE_BASE = r"\\.\pipe\DAAS.control"
 INSTANCE = ""
@@ -934,6 +935,122 @@ def cmd_analyze(args):
     print(text)
 
 
+# --------------------------------------------------------------------------- scan (arbitrability)
+
+def scan_text(s, just_started=False):
+    if not s or not s.get("folder"):
+        return "No scan yet. Start one: daas scan start FAST SLOW [SYMBOL ...]"
+    state = "running until %s" % s["ends"] if s["running"] else "finished %s (%s)" % (s["stopped"], s["stop_reason"])
+    rows = [[p["name"], p["fast"], p["slow"], p["fast_quotes"], p["slow_quotes"]] for p in s["pairs"]]
+    text = kv([("Scan", os.path.basename(s["folder"])), ("Sessions", "%s (fast) vs %s (slow)" % (s["fast"], s["slow"])),
+               ("Started", s["started"]), ("State", state)])
+    text += "\n\n" + table(rows, ["Symbol", "Fast name", "Slow name", "Fast quotes", "Slow quotes"],
+                           ["left", "left", "left", "right", "right"])
+    silent = [p["name"] for p in s["pairs"]
+              if s["running"] and not just_started and (p["fast_quotes"] == 0 or p["slow_quotes"] == 0)]
+    if silent:
+        text += "\n\nNo prices yet from one side for: %s (market closed, or the symbol is not subscribed)" % ", ".join(silent)
+    return text
+
+
+def cmd_scan_start(args):
+    r = call("scan-start", fast=args.fast, slow=args.slow, symbols=args.symbols, minutes=args.minutes)
+    text = scan_text(r, just_started=True)
+    for name, st in (("fast", r["fast_status"]), ("slow", r["slow_status"])):
+        if st != "CONNECTED":
+            text += "\n" + paint("WARNING: the %s session is %s" % (name, st.lower()), "33")
+    if r["not_found"]:
+        text += "\nSkipped: " + "; ".join(r["not_found"])
+    text += "\n\nWhen it is done: daas scan report"
+    out(args, r, text)
+
+
+def cmd_scan_stop(args):
+    r = call("scan-stop")
+    out(args, r, scan_text(r))
+
+
+def cmd_scan_status(args):
+    r = call("scan-status")
+    out(args, r, scan_text(r))
+
+
+def cmd_scan_list(args):
+    scans = scan.list_scans(daas_home())
+    rows = [[i + 1, s["name"], "%s vs %s" % (s["fast"], s["slow"]), s["started"], s.get("stopped") or "running",
+             ", ".join(p["name"] for p in s["pairs"])] for i, s in enumerate(scans)]
+    out(args, scans, table(rows, ["#", "Scan", "Sessions", "Started", "Ended", "Symbols"]) if rows else
+        "No scans yet. Start one: daas scan start FAST SLOW [SYMBOL ...]")
+
+
+def pick_scan(home, which):
+    scans = scan.list_scans(home)
+    if not scans:
+        die("no scans in %s" % scan.scans_dir(home))
+    if not which:
+        return scans[-1]
+    if which.isdigit() and 1 <= int(which) <= len(scans):
+        return scans[int(which) - 1]
+    hits = [s for s in scans if which.lower() in s["name"].lower()]
+    if len(hits) != 1:
+        die("scan '%s' %s (see: daas scan list)" % (which, "matches several" if hits else "not found"))
+    return hits[0]
+
+
+def cmd_scan_report(args):
+    s = pick_scan(daas_home(), args.scan)
+    diffs = scan.parse_diff(args.diff)
+    only = {x.upper() for x in args.symbol} if args.symbol else None
+    results = []
+    for p in s["pairs"]:
+        if only and p["name"].upper() not in only:
+            continue
+        th = diffs.get(p["name"].upper()) or diffs.get("*")
+        r = scan.analyze_pair(os.path.join(s["path"], p["file"]), p["digits"], args.delay, args.hold, args.window, th)
+        r.update(symbol=p["name"], fast=p["fast"], slow=p["slow"], digits=p["digits"])
+        results.append(r)
+    data = dict(scan=s["name"], fast=s["fast"], slow=s["slow"], delay_ms=args.delay, hold_s=args.hold,
+                window_s=args.window, symbols=results)
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return
+    f1 = lambda x, fmt="{:.1f}": "-" if x is None else fmt.format(x)
+    rows = []
+    for r in results:
+        if r.get("error"):
+            rows.append([r["symbol"], f1(r.get("minutes"), "{:.0f}"), "", "", "", "", "", "", "", "", "", r["error"]])
+            continue
+        b = r["best"]
+        lag_txt = "-" if r["lag_ms"] is None else "%d (%.2f)" % (r["lag_ms"], r["lag_corr"])
+        rows.append([r["symbol"], f1(r["minutes"], "{:.0f}"), "%s / %s" % (f1(r["fast_spread"], "{:.0f}"), f1(r["slow_spread"], "{:.0f}")),
+                     lag_txt, "%g" % b["threshold"], b["signals"], f1(b["per_hour"]), f1(b["win_rate"], "{:.0f}%"),
+                     f1(b["avg_instant"]), f1(b["avg_net"]), f1(b["t_stat"], "{:.1f}"), b["verdict"]])
+    text = kv([("Scan", s["name"]), ("Sessions", "%s (fast) vs %s (slow)" % (s["fast"], s["slow"])),
+               ("Model", "OneLeg Standard, points, slow spread included; offset = %d s average; "
+                         "fill %d ms after the signal; exit %g s later" % (args.window, args.delay, args.hold))])
+    text += "\n\n" + table(rows, ["Symbol", "Min", "Spread F/S", "Lag ms (corr)", "Diff", "Signals", "/hour", "Win",
+                                  "Instant", "Net", "t", "Arbitrable?"],
+                           ["left", "right", "right", "right", "right", "right", "right", "right", "right", "right",
+                            "right", "left"])
+    if args.detail:
+        for r in results:
+            if r.get("error"):
+                continue
+            drows = [["%g" % t["threshold"], t["signals"], f1(t["per_hour"]), f1(t["win_rate"], "{:.0f}%"),
+                      f1(t["avg_instant"]), f1(t["avg_delay_cost"]), f1(t["avg_net"]), f1(t["net_per_hour"]),
+                      f1(t["t_stat"], "{:.1f}"), t["verdict"]] for t in r["thresholds"]]
+            text += "\n\n%s (fast %s, slow %s; %.0f / %.0f quotes per minute)\n" % (
+                r["symbol"], r["fast"], r["slow"], r["fast_per_min"], r["slow_per_min"])
+            text += table(drows, ["Diff", "Signals", "/hour", "Win", "Instant", "Delay cost", "Net", "Net/hour", "t", "Verdict"])
+    text += ("\n\nPoints are the slow broker's points. Diff = threshold over the slow spread (like DiffToOpen); "
+             "without --diff, several multiples of the slow spread are tried and the best is shown "
+             "(--detail lists all; picking the best flatters it, confirm with a second scan).\n"
+             "Instant = average points per trade if filled at the signal; Net = filled %d ms later. "
+             "Lag = how far the slow price trails the fast one (corr: how closely it follows; under ~0.2 it hardly does).\n"
+             "YES = %d+ signals, Net > 0 and t >= 2." % (args.delay, scan.MIN_SIGNALS))
+    print(text)
+
+
 def board_rows(home, min_trades):
     flush()
     st = call("status")
@@ -1528,6 +1645,32 @@ def main():
     x.add_argument("--flatten", action="store_true", help="close its open orders first")
     x.add_argument("--note", help="conclusion")
     ladd("limits", cmd_lab_limits, "show the lab limits")
+
+    sp = sub.add_parser("scan", parents=[common], help="record two sessions' prices and test which symbols are arbitrable")
+    sp.set_defaults(fn=cmd_scan_status)
+    ssub = sp.add_subparsers(dest="scancmd", metavar="SCANCOMMAND")
+
+    def sadd(name, fn, help):
+        x = ssub.add_parser(name, parents=[common], help=help)
+        x.set_defaults(fn=fn)
+        return x
+
+    x = sadd("start", cmd_scan_start, "record prices: daas scan start FAST SLOW [SYMBOL ...] (default: all common symbols)")
+    x.add_argument("fast", help="fast price session, e.g. FEED")
+    x.add_argument("slow", help="slow broker session, e.g. BlueGuardian")
+    x.add_argument("symbols", nargs="*", help="symbols (any session's name, e.g. US100 or NAS100)")
+    x.add_argument("--minutes", "-m", type=int, default=60, help="how long to record (default 60, max 1440)")
+    sadd("stop", cmd_scan_stop, "stop the running scan (keeps what it recorded)")
+    sadd("status", cmd_scan_status, "the running or last scan, quotes recorded per symbol")
+    sadd("list", cmd_scan_list, "recorded scans")
+    x = sadd("report", cmd_scan_report, "which symbols are arbitrable at the broker's fill delay")
+    x.add_argument("scan", nargs="?", help="scan number or name part from 'daas scan list' (default: the latest)")
+    x.add_argument("--delay", type=float, default=350, help="broker fill time in ms after the signal (default 350)")
+    x.add_argument("--hold", type=float, default=30, help="seconds the position is held (default 30)")
+    x.add_argument("--window", type=int, default=60, help="seconds averaged for the offset (default 60)")
+    x.add_argument("--diff", help="threshold(s) in points: 80, or 80/160/300, or XAUUSD=80,NAS100=500")
+    x.add_argument("--symbol", "-s", action="append", help="only this symbol (repeatable)")
+    x.add_argument("--detail", action="store_true", help="every threshold tried, with the delay cost")
 
     args = p.parse_args()
     if not getattr(args, "fn", None):

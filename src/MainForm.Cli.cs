@@ -93,6 +93,12 @@ public sealed partial class MainForm
 			return Cli_SessionSymbolRemove(req);
 		case "symbols":
 			return Cli_Symbols((string)req["session"], (string)req["filter"], (int?)req["limit"] ?? 0);
+		case "scan-start":
+			return Cli_ScanStart(req);
+		case "scan-stop":
+			return Cli_ScanStop();
+		case "scan-status":
+			return Cli_ScanStatus();
 		case "exit":
 			// Normal shutdown (saves settings, stops strategies, writes closed orders) without the
 			// "are you sure" box; after this reply has been sent.

@@ -2179,6 +2179,7 @@ public sealed partial class MainForm : Form
 
 	public void method_46(object object_0, GClass47 gclass47_0)
 	{
+		priceRecorder?.OnQuote(object_0, gclass47_0);
 		for (int i = 0; i < list_0.Count; i++)
 		{
 			FXSession fXSession = list_0[i];
