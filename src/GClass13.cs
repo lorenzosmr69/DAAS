@@ -867,9 +867,11 @@ public static class GClass13
 		return false;
 	}
 
+	// The selected session is a price feed only (it cannot trade): BJF feed, Binance FIX market data.
 	public static bool smethod_10(this ComboBox comboBox_0)
 	{
-		if ((comboBox_0.SelectedItem as FXSession).quoteConnectionType == SessionType.BJF_FEED)
+		SessionType type = (comboBox_0.SelectedItem as FXSession).quoteConnectionType;
+		if (type == SessionType.BJF_FEED || type == SessionType.BINANCE_FIX)
 		{
 			return true;
 		}

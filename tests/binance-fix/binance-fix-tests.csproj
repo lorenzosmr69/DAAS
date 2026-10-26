@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Binance FIX connector against an in-process mock of Binance's FIX market data server. Build DAAS first: .\build.ps1 (creates ..\..\out\DAAS.exe). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>binance-fix-tests</AssemblyName>
+    <Prefer32Bit>true</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="DAAS"><HintPath>..\..\out\DAAS.exe</HintPath></Reference>
+    <Reference Include="System.Numerics" />
+    <Reference Include="System.Windows.Forms" />
+    <!-- The signing code is internal to DAAS.exe: compiled in here as well, to test it directly. -->
+    <Compile Include="..\..\src\Ed25519.cs" Link="Ed25519.cs" />
+  </ItemGroup>
+</Project>

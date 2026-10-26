@@ -13,5 +13,6 @@ public enum SessionType
 	BJF_FEED,
 	RITHMIC,
 	DXTRADE,
-	TRADELOCKER
+	TRADELOCKER,
+	BINANCE_FIX
 }

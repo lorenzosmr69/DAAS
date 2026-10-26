@@ -2,7 +2,7 @@
 
 Rebuilt source of the DAAS arbitrage trading application (.NET Framework 4.8, WinForms):
 Hedge, Triangular, Statistical, OneLeg, Lock, MultiHedge and crypto strategies over
-MT4 / MT5 / TradeLocker / DXtrade / Rithmic / FIX / crypto connectors.
+MT4 / MT5 / TradeLocker / DXtrade / Rithmic / FIX / crypto connectors, and Binance's FIX API as a price feed.
 
 Compared with the original 1.71.0 binary this build:
 
@@ -77,12 +77,13 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
 | `src/DXtrade*.cs`, `src/GForm43.DXtrade.cs` | DXtrade connector and its session window tab |
+| `src/BinanceFix*.cs`, `src/GForm43.BinanceFix.cs`, `src/Ed25519.cs` | Binance FIX price feed, its session window tab, the logon signature |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/InstanceSeparation.cs` | Instance name for side-by-side copies (`instance.txt` / `DAAS_INSTANCE`) |
 | `src/MainForm.Update.cs`, `release.ps1` | Self-update from GitHub releases; the release script |
 | `src/MainForm.Lab.cs` | Lab limits (`lab_config.json`), clone / delete for the command line |
 | `cli/` | `daas` command-line client (Python): `daas.py`, analysis in `daaslab.py` and `daasscan.py` |
-| `src/PriceRecorder.cs`, `src/MainForm.Scan.cs`, `src/ScanSource.cs`, `src/TradeLocker.Scan.cs`, `src/FIX_API_Library/FIXConnect.Scan.cs` | `daas scan`: symbol discovery, scan-only price subscriptions, recorder |
+| `src/PriceRecorder.cs`, `src/MainForm.Scan.cs`, `src/ScanSource.cs`, `src/TradeLocker.Scan.cs`, `src/BinanceFix.Scan.cs`, `src/FIX_API_Library/FIXConnect.Scan.cs` | `daas scan`: symbol discovery, scan-only price subscriptions, recorder |
 | `src/SymbolAutoMap.cs`, `src/StrategyAutoMap.cs`, `src/**/*Strategy.AutoMap.cs`, `src/GForm*.AutoMap.cs` | Automatic symbol mapping (matcher, shared per-strategy helper, strategy and window hooks) |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
@@ -226,6 +227,48 @@ Symbols tab (unticked). The password is stored DPAPI-encrypted for the Windows u
   `dotnet build tests\dxtrade -o %TEMP%\dxtest` then `%TEMP%\dxtest\dxtrade-tests.exe` after
   `.\build.ps1` (fake platform `tests/dxtrade/mock_dxtrade.py`, needs Python; expects `ALL PASSED`).
 
+## Binance FIX (price feed)
+
+Session type **BINANCE_FIX** (`src/BinanceFix.cs`, session window tab in `src/GForm43.BinanceFix.cs`) takes
+prices from Binance's spot FIX API, market data session (`fix-md.binance.com:9000`, or
+`fix-md.testnet.binance.vision` for testnet keys). It is a **feed only**: use it as a strategy's Fast session;
+the strategy windows refuse it as a trading session (like the BJF feed) and orders sent to it are refused.
+
+- **Key.** Binance FIX accepts only **Ed25519** API keys with the `FIX_API` or `FIX_API_READ_ONLY`
+  permission (create one in the API management page; read-only is enough). Enter the API key and the private
+  key: paste the `.pem` file's content or its base64 line, or load the file with *Key file...*. It is stored
+  DPAPI-encrypted for the Windows user. *Test login* logs on, shows the public key of the private key (it
+  must be the one registered at Binance) and lists Binance's instruments; *Add instruments to symbol list*
+  adds those quoted in the asset you enter (default USDT) to the Symbols tab, unticked, with digits from
+  Binance's tick size.
+- **Prices.** One book ticker stream (best bid / ask, real time) per ticked symbol, named as on Binance
+  (`BTCUSDT`; `BTC/USDT` works too). A quote is raised once per FIX message, so bid and ask always belong to the
+  same book update; never with one side missing or crossed; only when a price changed (not for size-only
+  changes). Updates older than the symbol's last book update id are dropped. Symbols ticked or unticked while
+  connected are (un)subscribed within a second. Binance limits: 1000 streams and 2000 messages a minute per
+  connection.
+- **Symbols Binance refuses** (unknown, delisted) are logged with Binance's reason and not asked for again until
+  you Connect. At connect the instrument list is loaded once: unknown names and Digits that differ from the
+  tick size are logged.
+- **Connection.** TLS with SNI and certificate check. Every connection logs on with a new random SenderCompID
+  (Binance requires it unique among the account's sessions). Heartbeat interval 5–60 s (default 10): DAAS
+  sends a TestRequest after that long without data and closes the connection if it is not answered. A lost
+  connection reconnects after 0.5 s, 1 s, 2 s, … up to 30 s; after a refused key at least 60 s apart.
+- **Maintenance.** When Binance announces it (News messages), a second connection logs on, subscribes, gets
+  its snapshots and replaces the first, which is then logged out: prices keep coming and the session stays
+  connected.
+- **PC clock.** Binance refuses a logon whose time is more than 1 s ahead of or 5 s behind its own. DAAS then
+  measures the difference from the refusal, logs on again with corrected times and logs a warning. Once a
+  minute the log shows `Price delay, last minute: median / 95% / min / max ms` (PC time minus Binance's send
+  time), which is only meaningful with a synchronized clock.
+- Auto mapping does not treat USDT as USD: map a broker's `BTCUSD` to the feed's `BTCUSDT` in the strategy's
+  Mapping box.
+- `daas scan` uses Binance's instrument list and prices symbols outside the session for the scan only.
+- Checked against Binance's documented Logon sample and a mock server, and the logon against Binance's testnet
+  server with an unregistered key; not yet with a registered key. Test:
+  `dotnet build tests\binance-fix -o %TEMP%\bnfixtest` then `%TEMP%\bnfixtest\binance-fix-tests.exe` after
+  `.\build.ps1` (in-process mock server, no Binance contact; expects `ALL PASSED`, takes about a minute).
+
 ## Command line
 
 `cli\daas.cmd` (Python 3 + `pip install tabulate`; put `cli\` on PATH). It talks to the running
@@ -318,11 +361,11 @@ daas scan report [SCAN] --multiplier PERCENT [--hold 30] [--window 60] [--symbol
 ```
 
 1. **Symbols.** `scan symbols` / `scan start` list every symbol each connection can price: TradeLocker's
-   whole instrument list, a cTrader FIX feed's SecurityList (`35=x`/`35=y`); other connection types use
-   the session's own symbols. They are paired like OneLeg's auto mapping (US100 = NAS100). Symbols a
-   session does not have are priced **for the scan only** (TradeLocker price stream, FIX market data
-   request): never added to the session, never seen by strategies, dropped when the scan ends, and
-   subscribed again after a reconnect while it runs.
+   whole instrument list, a cTrader FIX feed's SecurityList (`35=x`/`35=y`), Binance FIX's InstrumentList;
+   other connection types use the session's own symbols. They are paired like OneLeg's auto mapping
+   (US100 = NAS100). Symbols a session does not have are priced **for the scan only** (TradeLocker price
+   stream, FIX market data request, Binance book ticker): never added to the session, never seen by
+   strategies, dropped when the scan ends, and subscribed again after a reconnect while it runs.
 2. **Recording.** Both sides' bid/ask with the time each reached DAAS, to `Scans\<time>_<fast>_vs_<slow>\`
    next to `DAAS.exe` (`scan.json` + one CSV per symbol). Nothing is traded; one scan at a time, max 24 h.
 3. **Spread** per symbol: the median broker spread of the recording.
