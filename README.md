@@ -63,7 +63,8 @@ To publish a release from this machine instead: bump `AssemblyInformationalVersi
 .\release.ps1 -Notes "What changed"     # or -NotesFile notes.md; -Draft to review on GitHub first
 ```
 
-It builds `out\DAAS.exe`, zips it (`DAAS.exe` at the root) as `out\release\DAAS-update.zip`, creates
+It builds `out\DAAS.exe`, zips it with the MT4/MT5 connector libraries `mt5api.dll` and `MT4ServerAPI.dll` (from
+`lib/`, all at the root) as `out\release\DAAS-update.zip`, creates
 release `v<version>` with the zip and its sha256 in the notes (needs the GitHub CLI `gh`, logged in,
 or `GH_TOKEN`), and tags the local repository (nothing is pushed). `-Version 1.1.13` releases under
 that version instead: it is stamped into `AssemblyInfo.cs` for the build only.

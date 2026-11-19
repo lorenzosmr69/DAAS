@@ -7,7 +7,7 @@
 # The version is AssemblyInformationalVersion in src\Properties\AssemblyInfo.cs (bump it first), or
 # -Version, which is stamped into AssemblyInfo.cs for the build and restored afterwards so the exe
 # reports exactly the released version (otherwise DAAS would offer the same update again).
-# Builds out\DAAS.exe (no deploy), zips it as out\release\DAAS-update.zip (DAAS.exe at the root),
+# Builds out\DAAS.exe (no deploy), zips it with mt5api.dll and MT4ServerAPI.dll as out\release\DAAS-update.zip (all at the root),
 # and creates release v<version> in faustodimarco/DAAS-releases with the zip's sha256 as the last
 # line of the notes ("sha256: <hex>": DAAS refuses a download that does not match). Tags the local
 # repository v<version>; nothing is pushed. gh uses its login, or GH_TOKEN when set (CI).
@@ -76,7 +76,11 @@ $releaseDir = "$root\out\release"
 New-Item -ItemType Directory -Force $releaseDir | Out-Null
 $zip = "$releaseDir\DAAS-update.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-Compress-Archive -LiteralPath "$root\out\DAAS.exe" -DestinationPath $zip
+# DAAS.exe plus the MT4 / MT5 connector libraries (build.ps1 puts them in out\): the updater copies
+# every file of the package into the installation.
+$package = @("$root\out\DAAS.exe", "$root\out\mt5api.dll", "$root\out\MT4ServerAPI.dll")
+foreach ($p in $package) { if (-not (Test-Path -LiteralPath $p)) { throw "$p was not built" } }
+Compress-Archive -LiteralPath $package -DestinationPath $zip
 $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Output "DAAS-update.zip sha256 $sha"
 

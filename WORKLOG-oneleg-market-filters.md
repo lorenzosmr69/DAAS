@@ -31,6 +31,47 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
 
+## Part 2 — updated MT4 / MT5 connector DLLs (after the MT5 platform update)
+
+User supplied `Desktop\mt5api.dll` and `Desktop\MT4ServerAPI.dll` (dated 2026-11-19). Before using
+them they were inspected **statically** (dnlib metadata/IL reads, nothing executed; scratch tools in
+`~/scratch-daas/{dllinspect,ildump,bincompat}`, reports in `~/scratch-daas/dllreport`):
+
+| | old (`lib/`, Feb 2026) | new |
+|---|---|---|
+| mt5api.dll | 451,584 B, asm 5.3677.1.2, info 5.4850.0.0 | 609,792 B, asm 5.3677.1.2, info `5.5500.0.0-wp+e55789e…` (mtapi.online, newer MT5 build support) |
+| MT4ServerAPI.dll | 214,016 B, asm 4.1380.1.0 (mtapi.tech) | 231,424 B, asm **0.0.0.0, no company/product attributes** |
+
+None are Authenticode-signed (old ones were not either). Findings:
+- Only `netstandard` referenced, no P/Invoke, no native modules; no new types of capability vs the
+  old DLLs (both old and new already use WebRequest, Dns, Process.Start, File I/O).
+- New: mtapi.io **licence service** — MT5 "FB80" handshake (new MT5 server protocol) posts to
+  `https://lic5.mtapi.io` (`MT5API.CheckLoginIdUrl` default); MT4 on newer server builds posts to
+  `https://lic4.mtapi.io` (`/check|/checknew`, env `MT4_LOGINID_REST_URL[_NEW]`). Payload: ApiKey,
+  broker host, account number, client/server build, session, handshake hash/pool data — **no
+  password**. Responses must be signed by mtapi.io. Default ApiKey `5a5a59f3-c4a1-4150-91b0-f823427ad3ca`
+  (same as in the old DLL); `Trial::check` is empty in both.
+- `Environment.MachineName` (new in mt5api) only goes into the terminal identification string sent
+  to the broker (`RequestTradeInfo`, like terminal64.exe). Base64 only for FB80/licence envelopes.
+  Env var `MT5API_SHARE_SYMBOLS`.
+- The credential-carrying `ExLogin` path (`/mt4/Connect?user=&password=`) exists in old and new and
+  only runs when `ExLoginManagers/ExLoginProxies` are set — DAAS never sets them.
+- DAAS (GClass28/GClass31) points `LoginIdExPath`/`LoginIdPath` at a private server
+  `http://107.161.75.156:6901/6902` (inherited from the original DAAS): it receives the broker's
+  login challenge bytes + ApiKey, not the password. With the new DLLs, servers on new builds use the
+  mtapi.io licence service instead (FB80 / DecodeAllLicenseCheckMt4).
+- Public API: removed members only `MT5API.DisconnectOnSymbolUpdate`, `RequiredMargin`,
+  `UpdateAccountProfit`, one `MarketCloseWaiterAsync` ctor — none used by DAAS. Binary check: all
+  188 member references of both the installed DAAS.exe (v1.1.31) and the new build resolve with the
+  same signatures in the new DLLs. Constructing MT5API / QuoteClient / OrderClient (no connect) works.
+
+Changes: `lib/mt5api.dll`, `lib/MT4ServerAPI.dll` replaced; `build.ps1` copies both to `out\` and,
+with `-Deploy`, into the target (old ones kept as `<name>.bak` when different); `release.ps1` zips
+`DAAS.exe` + both DLLs (the updater copies every package file); README "Updates" text. Clean rebuild
+0 errors; both OneLeg tests ALL PASSED; the zip step tested in isolation (3 entries).
+Not verified: a real MT4/MT5 login (needs a broker account and DAAS running) — in particular whether
+mtapi's licence service accepts the default ApiKey for the user's brokers.
+
 ## User requests (verbatim intent)
 
 1. Candle size for DiffToOpen: if DiffToOpen is smaller than the average candle size it must be
