@@ -6,8 +6,10 @@ Purpose of this file: complete, up-to-date record of this change set, for (a) a 
 
 Repository: `C:\Users\Administrator\DAAS-src` (GitHub `faustodimarco/DAAS`, branch `main`).
 Base commit: `7fe0866` (Binance FIX price feed). Working tree was clean at the start.
-**Nothing has been pushed.** A push to `main` publishes a release that every running DAAS offers as
-an update (see README "Updates"), so pushing is left to the user.
+A push to `main` publishes a release that every running DAAS offers as an update (see README
+"Updates"). On 2026-11-19 the user asked for the release: branch `oneleg-market-filters` (parts 1–3)
+fast-forwarded into `main`, so `.github/workflows/release.yml` builds, tests and publishes it as
+`v1.1.<commit count>`. Result of that run: see "Release" below.
 
 Build: `.\build.ps1` (needs `C:\dotnet` on PATH in bash: `export PATH=/c/dotnet:$PATH`).
 Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (not modified).
@@ -27,9 +29,21 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
       round trip), Telegram section, CLI (`daas settings/set`), `daas show` + Telegram card market state
 - [x] README / skills docs
 - [x] Final full build (`build.ps1`: 0 errors) + both tests
-- [x] Committed on local branch `oneleg-market-filters` (NOT pushed; `main` untouched)
+- [x] Committed on branch `oneleg-market-filters` and pushed (parts 1–3)
+- [x] Part 3: review fixes (`d70c952`), 5 test programs ALL PASSED under Mono
+- [ ] Release: `main` fast-forwarded to this branch, CI release run (result in "Release" below)
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
+
+## Release
+
+- 2026-11-19: `main` fast-forwarded from `7fe0866` to this branch at the user's request; the push starts the
+  release workflow (build, the five test programs, then `release.ps1` to `faustodimarco/DAAS-releases`).
+  Outcome: pending (updated after the run).
+- What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
+  the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
+  DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
+  in a Telegram group the users' own IDs must be listed too.
 
 ## Part 3 — fixes from the code review (same branch)
 
