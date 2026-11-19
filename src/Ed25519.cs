@@ -189,7 +189,8 @@ internal static class Ed25519
 			why = "this is the public key: DAAS needs the private key (the one you did not upload to Binance)";
 			return null;
 		}
-		if (s.IndexOf("RSA", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("EC PRIVATE", StringComparison.OrdinalIgnoreCase) >= 0)
+		// Only the PEM headers: "rsa" in any case also occurs in the base64 of valid Ed25519 keys (about 1 in 800).
+		if (s.IndexOf("BEGIN RSA", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("BEGIN EC PRIVATE", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("BEGIN OPENSSH", StringComparison.OrdinalIgnoreCase) >= 0)
 		{
 			why = "Binance FIX accepts only Ed25519 keys, this is another key type";
 			return null;

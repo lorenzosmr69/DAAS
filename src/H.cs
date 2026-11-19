@@ -2578,22 +2578,21 @@ public sealed partial class MainForm : Form
 		}
 		if ((DateTime.Now - dateTime_0).TotalMinutes >= (double)int_2)
 		{
-			method_13();
-			Task.Run((Action)method_65);
-			dateTime_0 = DateTime.Now;
 			try
 			{
-				long totalMemory = GC.GetTotalMemory(forceFullCollection: true);
-				if (totalMemory > 60000000L)
-				{
-					GC.Collect();
-					long totalMemory2 = GC.GetTotalMemory(forceFullCollection: true);
-					gclass48_0.method_0(Class439.smethod_0(-435357011), string.Format(Class439.smethod_0(-435357002), totalMemory - totalMemory2));
-				}
+				// Still run by the obfuscator's interpreter (no readable source): whatever it does, a
+				// failure in it must not skip the periodic save below.
+				method_13();
 			}
-			catch
+			catch (Exception ex)
 			{
+				Trace.WriteLine("method_13: " + ex.Message);
 			}
+			Task.Run((Action)method_65);
+			dateTime_0 = DateTime.Now;
+			// No forced full garbage collections here any more: each one (two or three every 5 minutes)
+			// paused every thread, the price feeds included, right before signals were computed. The
+			// runtime collects by itself.
 		}
 		if (DateTime.Now > dateTime_3)
 		{
@@ -2856,7 +2855,11 @@ public sealed partial class MainForm : Form
 			if (dataGridView_1.SelectedRows.Count != 0)
 			{
 				int index = dataGridView_1.SelectedRows[0].Index;
-				GClass10.smethod_0(list_1[index]).start();
+				// Only a stopped strategy: start() on a running one resets its in-flight order state.
+				if (GClass10.smethod_0(list_1[index]).status == StrategyStatus.Stopped)
+				{
+					GClass10.smethod_0(list_1[index]).start();
+				}
 			}
 		}
 		catch (Exception ex)

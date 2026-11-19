@@ -1566,7 +1566,7 @@ def main():
     g.add_argument("--days", type=int, metavar="N", help="last N days incl. today")
     g.add_argument("--since", metavar="T", help="from T: YYYY-MM-DD[ HH:MM] or 90m, 6h, 2d, 1w")
     sp.add_argument("--limit", "-n", type=int, default=30, help="list the last N trades (0 = all, default 30)")
-    sp = add("tg", cmd_tg, "preview what the Telegram bot answers (nothing is sent)")
+    sp = add("tg", cmd_tg, "preview a read-only Telegram bot screen (nothing is sent or changed)")
     sp.add_argument("text", nargs="*", help="message, e.g. /account")
     sp.add_argument("--button", "-b", help="button data instead of a message, e.g. ps or hy:7")
 

@@ -31,6 +31,40 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
 
+## Part 3 — fixes from the code review (same branch)
+
+Built in a Linux scratch copy (SDK swapped to compile without the WindowsDesktop SDK: not `build.ps1`), 0 errors;
+tests run under Mono: oneleg-market 114 (new group 15), oneleg-partials 60, binance-fix 100, dxtrade 39,
+tradelocker-lotstep, all ALL PASSED. Group 15 was checked to fail with the close / start / news fixes taken out.
+
+- OneLeg: `start()` on a running strategy is ignored (it reset ProcessingOrder / tempId of an order in flight and
+  started a second MT5 worker); the grid *Run* and Telegram *Start* / `/run` check the status too.
+- OneLeg: a fill releases the instrument only after the order is in `lstOpenedOrders` (one signal could open two).
+- OneLeg: `CloseOrderByMarket` claims the order under its lock before sending (close-all + slow tick + manual
+  close could send two closes; on FIX the second opens a reverse position).
+- Load errors in OneLeg, OneLegRC, Lock, CryptoLock, BrightDuo, BrightTrio, LPooling are rethrown, so MainForm's
+  failed-load guard applies (they were swallowed, and the half-loaded strategy was saved every 5 min).
+- OneLeg logs `WARNING Equity protection is INACTIVE` once (30 s after start) when equity control is on and the
+  account reports no equity (DXtrade).
+- Market filters: candles / fast-feed watch keep running while the trade account's prices are down; the news
+  filter fails closed and uses `MainForm.NewsInstance` instead of `Application.OpenForms` from feed threads;
+  hours / news are evaluated only when there is a signal; MT4 "at the fast feed's price" money scaled from the
+  broker's P/L (it repeated the first figure).
+- Telegram: commands need both the chat and the sender in the list; backlog dropped at start (count in the
+  online message), messages older than 120 s and button presses after a 90 s polling gap not executed; edited
+  messages not executed; *Detect my ID* takes private chats only. `daas tg` shows read-only screens only.
+- Connectors: DXtrade close-side fallback (strategies pass the closing side), DXtrade silence backoff and
+  quick-close reconnect backoff, TradeLocker positions reply without a list = failed refresh, Ed25519 key-type
+  check on PEM headers only, FIX TLS certificates validated (`DAAS_FIX_INSECURE_TLS=1` to opt out).
+- MT4 / MT5 / FIX / GClass67 passwords DPAPI-encrypted in the registry (read back plain values from older saves).
+- No forced full GCs every 5 min; MT5 tick worker waits on an event instead of `Thread.Sleep(1)`; the
+  interpreted `method_13` is wrapped so a failure cannot skip the periodic save.
+- Release workflow runs all five test programs before publishing.
+
+Not changed (need a decision or something outside the code): the 44 interpreted methods and encrypted embedded
+assemblies; the MT4/MT5 `LoginIdPath` / `LoginIdExPath` plain-HTTP host; update signing (needs a key pair, the
+private key as a CI secret); "Auto-start with DAAS" (`MainForm.bool_0` is never set, so autorun never runs).
+
 ## Part 2 — updated MT4 / MT5 connector DLLs (after the MT5 platform update)
 
 User supplied `Desktop\mt5api.dll` and `Desktop\MT4ServerAPI.dll` (dated 2026-11-19). Before using

@@ -289,6 +289,9 @@ public sealed partial class DXtradeConnector : GInterface0
 
 	private DateTime wsLastRxUtc = DateTime.UtcNow;
 
+	// Last frame actually received (wsLastRxUtc is also set when a socket opens, to restart the silence timer).
+	private DateTime wsLastDataUtc = DateTime.MinValue;
+
 	private DateTime lastOrderMsgUtc = DateTime.MinValue;
 
 	private long lastApiMs;
@@ -705,6 +708,10 @@ public sealed partial class DXtradeConnector : GInterface0
 	private void WsLoop(int gen)
 	{
 		int failures = 0;
+		// Sockets that open but are closed again within seconds (maintenance, duplicate session): back off
+		// like failed opens, up to 30 s, instead of reconnecting every 200 ms.
+		int quickCloses = 0;
+		DateTime openedUtc = DateTime.UtcNow;
 		while (gen == generation)
 		{
 			RawWebSocket cur;
@@ -728,14 +735,17 @@ public sealed partial class DXtradeConnector : GInterface0
 			{
 				return;
 			}
+			quickCloses = ((DateTime.UtcNow - openedUtc).TotalSeconds < 10.0) ? Math.Min(quickCloses + 1, 6) : 0;
 			try
 			{
-				Thread.Sleep((failures == 0) ? 200 : Math.Min(500 << failures, 8000));
+				int wait = (failures > 0) ? Math.Min(500 << failures, 8000) : ((quickCloses > 1) ? Math.Min(500 << quickCloses, 30000) : 200);
+				Thread.Sleep(wait);
 				if (gen != generation)
 				{
 					return;
 				}
 				OpenWs();
+				openedUtc = DateTime.UtcNow;
 				failures = 0;
 				WriteToLog("Websocket reconnected (" + why + ")");
 				if (status == ConnectionStatus.CONNECTED)
@@ -767,6 +777,7 @@ public sealed partial class DXtradeConnector : GInterface0
 			int op;
 			byte[] m = s.Receive(out op);
 			wsLastRxUtc = DateTime.UtcNow;
+			wsLastDataUtc = wsLastRxUtc;
 			if (op == RawWebSocket.OpPing)
 			{
 				s.Send(m, RawWebSocket.OpPong);
@@ -1980,8 +1991,9 @@ public sealed partial class DXtradeConnector : GInterface0
 		}
 		LastOrderSendTime = DateTime.Now;
 		Order.ClientOrderId = NextClientId("DXC");
-		// The original order's side tells long/short when the position list does not have it (yet).
-		bool isLong = (pos != null) ? (pos.Qty > 0.0) : (Order.Side != ordSide.SELL);
+		// Without the position in the list (yet), the order's side tells long/short. Strategies pass the
+		// closing order (side already reversed, as TradeLocker and FIX expect): a SELL closes a long.
+		bool isLong = (pos != null) ? (pos.Qty > 0.0) : (Order.Side == ordSide.SELL);
 		DxPending p = new DxPending
 		{
 			Close = true,
@@ -2355,7 +2367,9 @@ public sealed partial class DXtradeConnector : GInterface0
 					}
 				}
 				ReportVanished(now);
-				if (wsLastRxUtc > silenceSince)
+				// Back to 30 s only when something really arrived after the last silence reconnect (the reopen
+				// itself sets wsLastRxUtc, which used to undo the backoff at once).
+				if (wsLastDataUtc > silenceSince)
 				{
 					silenceLimitS = 30.0;
 				}

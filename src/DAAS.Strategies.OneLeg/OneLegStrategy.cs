@@ -306,6 +306,9 @@ public partial class OneLegStrategy : GInterface3
 
 	private ConcurrentQueue<GClass77> concurrentQueue_0;
 
+	// Set when a tick is queued: the MT5 tick worker waits on it instead of polling with Thread.Sleep(1).
+	private readonly AutoResetEvent tickQueued = new AutoResetEvent(initialState: false);
+
 	private CancellationTokenSource cancellationTokenSource_0 = new CancellationTokenSource();
 
 	public List<PendingAlert> pendingAlerts
@@ -1237,6 +1240,9 @@ public partial class OneLegStrategy : GInterface3
 		catch (Exception ex)
 		{
 			WriteLog(Class439.smethod_0(-435365024) + ex.Message);
+			// Not swallowed: a half-loaded strategy would be saved over its complete settings by the next
+			// save (every 5 minutes and on exit). MainForm marks the load as failed and saves nothing.
+			throw;
 		}
 	}
 
@@ -1472,11 +1478,6 @@ public partial class OneLegStrategy : GInterface3
 					if ((@class.fxorder_0.Status == ordStatus.FILLED || (@class.fxorder_0.Status == ordStatus.CANCELED && @class.fxorder_0.FilledQty > 0.0)) && fXOrder2 == null)
 					{
 						ErrorCounter = 0;
-						if (tInstrument != null)
-						{
-							tInstrument.ProcessingOrder = false;
-							tInstrument.tempId = string.Empty;
-						}
 						int slippageOpen = 0;
 						if (fXOrder != null)
 						{
@@ -1492,6 +1493,13 @@ public partial class OneLegStrategy : GInterface3
 						}
 						PartialInit(@class.fxorder_0);
 						lstOpenedOrders.Add(@class.fxorder_0);
+						// Released only now: the fast-quote thread checks ProcessingOrder and then the open
+						// orders, so releasing before the order is listed let one signal open two orders.
+						if (tInstrument != null)
+						{
+							tInstrument.ProcessingOrder = false;
+							tInstrument.tempId = string.Empty;
+						}
 						NewOrder = true;
 						orderLastSentTime = DateTime.Now;
 						@class.fxorder_0.ClientOrderId = string.Empty;
@@ -1572,7 +1580,8 @@ public partial class OneLegStrategy : GInterface3
 				WriteLog(Class439.smethod_0(-435324186) + ex.Message);
 				stop();
 			}
-			Thread.Sleep(1);
+			// Wakes as soon as the next tick is queued (the timeout only re-checks stop / cancel).
+			tickQueued.WaitOne(50);
 		}
 	}
 
@@ -1584,6 +1593,7 @@ public partial class OneLegStrategy : GInterface3
 			{
 				GClass77 item = new GClass77(session, Symbol);
 				concurrentQueue_0.Enqueue(item);
+				tickQueued.Set();
 			}
 			else
 			{
@@ -1997,6 +2007,9 @@ public partial class OneLegStrategy : GInterface3
 		TickCounterFast++;
 		if ((SlowSession.QuotesSession as GInterface0).Status != 0)
 		{
+			// No trading without the trade account's prices, but the candles and the fast-feed watch keep
+			// going (otherwise the log reports the fast feed as silent and the candles have a hole).
+			MarketFastOnly(Symbol);
 			return;
 		}
 		string autoName = AutoMapping ? AutoFastInstrument(Symbol.Name) : null;
@@ -2144,14 +2157,24 @@ public partial class OneLegStrategy : GInterface3
 			{
 				return;
 			}
-			// Trading hours and news filter: decided here, applied once there is a signal (so that a
-			// blocked signal can be logged). As before, a blocked master does not trigger its copiers.
-			string entryBlock = EntryTimeBlock();
-			string entryKind = "hours";
-			if (entryBlock == null)
+			// Trading hours and news filter: applied once there is a signal (so that a blocked signal can be
+			// logged), and only evaluated then: most ticks carry no signal. As before, a blocked master does
+			// not trigger its copiers.
+			string entryKind = null;
+			string entryBlock = null;
+			string EntryBlockNow()
 			{
-				entryBlock = EntryNewsBlock(Instrument);
-				entryKind = "news";
+				if (entryKind == null)
+				{
+					entryKind = "hours";
+					entryBlock = EntryTimeBlock();
+					if (entryBlock == null)
+					{
+						entryKind = "news";
+						entryBlock = EntryNewsBlock(Instrument);
+					}
+				}
+				return entryBlock;
 			}
 			num2++;
 			bool flag = false;
@@ -2234,7 +2257,7 @@ public partial class OneLegStrategy : GInterface3
 					bool manualOk = (wouldSide == buyText && manualBuy) || (wouldSide == sellText && manualSell);
 					bool trendStops = (wouldSide == buyText && !trendBuy) || (wouldSide == sellText && !trendSell);
 					bool limitOk = !(Math.Abs(Instrument.DiffLimit) > 0 && wouldDiff >= (double)Instrument.DiffLimit);
-					if (manualOk && trendStops && limitOk && entryBlock == null && OpenOrdersFor(empty2, empty) == 0)
+					if (manualOk && trendStops && limitOk && OpenOrdersFor(empty2, empty) == 0 && EntryBlockNow() == null)
 					{
 						MarketSkip(Instrument, wouldSide, wouldDiff, "trend", "trend " + TrendName(market.Trend) + ", " + TrendSides(market.Trend));
 					}
@@ -2246,7 +2269,7 @@ public partial class OneLegStrategy : GInterface3
 			{
 				return;
 			}
-			if (entryBlock != null)
+			if (EntryBlockNow() != null)
 			{
 				if (enabled && num6 == 0)
 				{
@@ -2482,6 +2505,16 @@ public partial class OneLegStrategy : GInterface3
 			{
 				fXOrder.Comment = gClass.string_7;
 			}
+			// Claim the order (as the hidden SL/TP path does) so that close-all, the manual close and a slow
+			// tick cannot both send a close for it: on FIX the second close would open a reverse position.
+			lock (@class.fxorder_0.lockObj)
+			{
+				if (@class.fxorder_0.ClientOrderId != string.Empty)
+				{
+					return false;
+				}
+				@class.fxorder_0.ClientOrderId = Class439.smethod_0(-435416498);
+			}
 			if (emulatorMode)
 			{
 				@class.fxorder_0.ClosePrice = fXOrder.RequestedPrice;
@@ -2597,6 +2630,13 @@ public partial class OneLegStrategy : GInterface3
 		if (SlowSession == null)
 		{
 			WriteLog(Class439.smethod_0(-435317758));
+			return;
+		}
+		if (status == StrategyStatus.Running)
+		{
+			// Restarting would clear ProcessingOrder / tempId of an order in flight (its fill would be
+			// lost and the signal could open a second order) and start a second MT5 tick worker.
+			WriteLog("Start ignored: the strategy is already running.");
 			return;
 		}
 		concurrentQueue_0 = new ConcurrentQueue<GClass77>();
@@ -2932,6 +2972,10 @@ public partial class OneLegStrategy : GInterface3
 					enabled = false;
 					CloseAllPositions();
 				}
+			}
+			else
+			{
+				MarketEquityUnknown();
 			}
 		}
 		catch (Exception)

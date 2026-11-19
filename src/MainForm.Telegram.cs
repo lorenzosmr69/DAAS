@@ -281,6 +281,12 @@ public sealed partial class MainForm
 		switch (action)
 		{
 		case "r":
+			// A double tap or an old card must not restart a running strategy (that resets its in-flight orders).
+			if (s.status != DAAS.Strategies.StrategyStatus.Stopped)
+			{
+				toast = "Already running";
+				break;
+			}
 			s.start();
 			toast = "▶️ Started";
 			break;
@@ -669,6 +675,10 @@ public sealed partial class MainForm
 		}
 		if (start)
 		{
+			if (s.status != DAAS.Strategies.StrategyStatus.Stopped)
+			{
+				return "'" + s.label + "' is already running.";
+			}
 			s.start();
 			return "Started '" + s.label + "'. Status: " + s.status;
 		}

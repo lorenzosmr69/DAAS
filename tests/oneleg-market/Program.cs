@@ -39,7 +39,8 @@ class FakeSession : GInterface0
 	public void LoadFromRegistry(string k) { }
 	public GClass47 GetSymbolByName(string s) => null;
 	public void WriteToLog(string m) { }
-	public double GetBalance() => 10000; public double GetEquity() => 9998.5; public double GetMargin() => 0; public double GetLeverage() => 100;
+	public double Equity = 9998.5;
+	public double GetBalance() => 10000; public double GetEquity() => Equity; public double GetMargin() => 0; public double GetLeverage() => 100;
 }
 
 static class P
@@ -540,6 +541,60 @@ static class P
 			Check(choices != null && choices.SequenceEqual(new[] { "EMA", "SMA" }), "TrendMaType offers EMA / SMA");
 			var always = (string[])typeof(MainForm).GetField("TgAlwaysPersisted", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
 			Check(always.Contains("CandleDiffFactor") && always.Contains("TrendStrengthAtr"), "listed by daas settings before the first save");
+		}
+
+		Console.WriteLine("15) safety fixes: news fails closed, no restart, one close per order, candles while the trade account is down, equity warning, load errors");
+		{
+			typeof(MainForm).GetField("NewsInstance", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, null);
+			var n = Make();
+			n.S.UseNewsFilter = true; n.S.NewsAction = 1;
+			Signal(n, 50, 0);
+			Check(n.SlowT.Calls.Count == 0 && n.Has("the news filter could not be checked"), "news filter without a news list blocks the entry (fails closed)");
+
+			var st = Make();
+			st.S.status = StrategyStatus.Running;
+			st.Ins.ProcessingOrder = true; st.Ins.tempId = "T9";
+			st.S.start();
+			Check(st.Ins.ProcessingOrder && st.Ins.tempId == "T9" && st.Has("Start ignored"), "start() on a running strategy keeps the order in flight");
+
+			var c = Make();
+			c.SlowQ.SymbolsList.Add(new GClass47(1, "EURUSD", 1, 5) { double_4 = 1.10000, double_5 = 1.10002 });
+			var o = new FXOrder { ExchangeOrderId = "700", Symbol = "EURUSD", Side = ordSide.BUY, Volume = 1, FillPrice = 1.10000, ClientOrderId = string.Empty, Comment = "c1" };
+			c.S.lstOpenedOrders.Add(o);
+			bool first = c.S.CloseOrderByMarket(o);
+			bool second = c.S.CloseOrderByMarket(o);
+			Check(first && !second && c.SlowT.Calls.Count(x => x.StartsWith("close")) == 1, "two close requests for one order send one close: " + string.Join(",", c.SlowT.Calls));
+			var f = Make();
+			f.SlowQ.SymbolsList.Add(new GClass47(1, "EURUSD", 1, 5) { double_4 = 1.10000, double_5 = 1.10002 });
+			var fo = new FXOrder { ExchangeOrderId = "701", Symbol = "EURUSD", Side = ordSide.BUY, Volume = 1, FillPrice = 1.10000, ClientOrderId = string.Empty, Comment = "c1" };
+			f.S.lstOpenedOrders.Add(fo);
+			f.SlowT.Calls.Clear();
+			Check(f.S.CloseOrderByMarket(fo) && fo.ClientOrderId.StartsWith("cl"), "the close's id is kept on the order (fills still match)");
+
+			var d = Make();
+			d.S.TrendFilter = true;
+			d.SlowQ.Status = ConnectionStatus.DISCONNECTED;
+			d.S.OnFastNewQuote(new GClass47(1, "EURUSD", 1, 5) { double_4 = 1.10010, double_5 = 1.10012 });
+			Check(d.Ins.Market.LastFastTick > DateTime.Now.AddSeconds(-5) && d.Ins.Market.FastBid == 1.10010 && d.SlowT.Calls.Count == 0, "trade account prices down: fast quotes still build candles, nothing is traded");
+
+			var e = Make();
+			e.S.EnableEquityControl = true; e.S.MaxEquityLossPercent = 5; e.S.enabled = true;
+			e.SlowQ.Equity = 0;
+			typeof(OneLegStrategy).GetField("marketStartTime", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(e.S, DateTime.Now.AddMinutes(-2));
+			e.S.CheckEquity();
+			e.S.CheckEquity();
+			Check(e.Count("Equity protection is INACTIVE") == 1, "equity protection without equity: warned once");
+			var e2 = Make();
+			e2.S.EnableEquityControl = true; e2.S.enabled = true;
+			typeof(OneLegStrategy).GetField("marketStartTime", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(e2.S, DateTime.Now.AddMinutes(-2));
+			e2.S.CheckEquity();
+			Check(!e2.Has("INACTIVE"), "no warning while the account reports equity");
+
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\DAAS_market_test\\Bad")) { k.SetValue("label", "bad"); k.SetValue("LevelStart", "not a number"); }
+			bool threw = false;
+			try { new OneLegStrategy(new List<PendingAlert>()).loadFromRegistry("Software\\DAAS_market_test\\Bad"); } catch (Exception) { threw = true; }
+			Check(threw, "a load error is passed on (MainForm then saves nothing), not swallowed");
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_market_test", false); } catch { }
 		}
 
 		Console.WriteLine(fails == 0 ? "ALL PASSED" : (fails + " FAILED"));

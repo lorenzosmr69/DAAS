@@ -203,9 +203,23 @@ public class AsyncTcpClient : IDisposable
 
 		public static RemoteCertificateValidationCallback remoteCertificateValidationCallback_0;
 
+		// FIX over SSL: the server certificate must be valid for the host (it used to accept any certificate,
+		// so anyone on the network path could read the FIX logon and change orders). For a broker whose
+		// certificate does not validate (self-signed, connecting by IP), DAAS_FIX_INSECURE_TLS=1 restores
+		// the old behaviour knowingly.
 		internal bool method_0(object object_0, X509Certificate x509Certificate_0, X509Chain x509Chain_0, SslPolicyErrors sslPolicyErrors_0)
 		{
-			return true;
+			if (sslPolicyErrors_0 == SslPolicyErrors.None)
+			{
+				return true;
+			}
+			if (Environment.GetEnvironmentVariable("DAAS_FIX_INSECURE_TLS") == "1")
+			{
+				Trace.WriteLine("FIX TLS: certificate not valid (" + sslPolicyErrors_0 + "), accepted because DAAS_FIX_INSECURE_TLS=1");
+				return true;
+			}
+			Trace.WriteLine("FIX TLS: certificate refused (" + sslPolicyErrors_0 + ", subject " + (x509Certificate_0?.Subject ?? "none") + "). Set DAAS_FIX_INSECURE_TLS=1 only if the broker uses a self-signed certificate.");
+			return false;
 		}
 	}
 

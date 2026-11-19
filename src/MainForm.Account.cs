@@ -623,10 +623,42 @@ public sealed partial class MainForm
 		}
 	}
 
-	// `daas tg TEXT` / `daas tg --button DATA`: what the bot would answer, without sending it.
+	// Screens `daas tg` may show: they only read. Everything else (start, stop, flatten, set, typed values,
+	// update, undo, stop-to-edit) changes something and would bypass the CLI's own confirmations and the lab limits.
+	private static readonly HashSet<string> TgPreviewButtons = new HashSet<string>(StringComparer.Ordinal) { "h", "c", "st", "il", "it", "sg", "se", "ac", "ps", "hy", "sa?", "f?", "up?", "upc" };
+
+	private static readonly HashSet<string> TgPreviewCommands = new HashSet<string>(StringComparer.Ordinal) { "/start", "/status", "/menu", "/help", "/ping", "/settings", "/account", "/balance", "/positions", "/history", "/update", "/stopall" };
+
+	private static bool Cli_TgPreviewAllowed(string text, string button)
+	{
+		if (!string.IsNullOrEmpty(button))
+		{
+			return TgPreviewButtons.Contains(button.Split(':')[0]);
+		}
+		text = (text ?? "/help").Trim();
+		if (text == MenuDashboard || text == MenuHelp || text == MenuSettings || text == MenuAccount || text == MenuStopAll)
+		{
+			return true;
+		}
+		string cmd = text.Split(' ')[0].ToLowerInvariant();
+		int at = cmd.IndexOf('@');
+		if (at > 0)
+		{
+			cmd = cmd.Substring(0, at);
+		}
+		return TgPreviewCommands.Contains(cmd);
+	}
+
+	// `daas tg TEXT` / `daas tg --button DATA`: what the bot would answer, without sending it. Only screens
+	// that read (TgPreviewButtons / TgPreviewCommands): a preview never starts, stops, closes or edits anything.
 	private Func<JObject> Cli_TgPreview(JObject req)
 	{
 		string button = (string)req["button"];
+		if (!Cli_TgPreviewAllowed((string)req["text"], button))
+		{
+			string what = string.IsNullOrEmpty(button) ? ("'" + (string)req["text"] + "'") : ("button '" + button + "'");
+			return () => LocalControl.Error("daas tg only previews screens that read; " + what + " would change something. Use the daas command for it (start, stop, flatten, set, update) or Telegram itself.");
+		}
 		TelegramView v = string.IsNullOrEmpty(button) ? Telegram_Handle(CliChatId, (string)req["text"] ?? "/help") : Telegram_Callback(CliChatId, button);
 		return () =>
 		{

@@ -845,7 +845,12 @@ public partial class FIXConnect : GInterface0
 		registryKey.SetValue(Class439.smethod_0(-435280598), _port);
 		registryKey.SetValue(Class439.smethod_0(-435280607), _useSSL);
 		registryKey.SetValue(Class439.smethod_0(-435390554), _username);
-		registryKey.SetValue(Class439.smethod_0(-435280590), _password);
+		// DPAPI-encrypted for this Windows user (as TradeLocker / DXtrade): the registry and its .reg backups no longer hold it in plain text.
+		string protectedPassword = TradeLockerConnector.Protect(_password);
+		if (protectedPassword != null)
+		{
+			registryKey.SetValue(Class439.smethod_0(-435280590), protectedPassword);
+		}
 		registryKey.SetValue(Class439.smethod_0(-435280627), _senderCompID);
 		registryKey.SetValue(Class439.smethod_0(-435280624), _senderSubID);
 		registryKey.SetValue(Class439.smethod_0(-435280666), _targetCompID);
@@ -895,7 +900,7 @@ public partial class FIXConnect : GInterface0
 		bool.TryParse(registryKey.GetValue(Class439.smethod_0(-435280607), Class439.smethod_0(-435413510)).ToString(), out var result);
 		_useSSL = result;
 		_username = registryKey.GetValue(Class439.smethod_0(-435390554), string.Empty).ToString();
-		_password = registryKey.GetValue(Class439.smethod_0(-435280590), string.Empty).ToString();
+		_password = TradeLockerConnector.Unprotect(registryKey.GetValue(Class439.smethod_0(-435280590), string.Empty).ToString());
 		_senderCompID = registryKey.GetValue(Class439.smethod_0(-435280627), string.Empty).ToString();
 		_senderSubID = registryKey.GetValue(Class439.smethod_0(-435280624), string.Empty).ToString();
 		_targetCompID = registryKey.GetValue(Class439.smethod_0(-435280666), string.Empty).ToString();

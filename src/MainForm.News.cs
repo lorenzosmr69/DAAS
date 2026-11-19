@@ -33,6 +33,9 @@ public sealed partial class MainForm
 
 	private int newsRefreshing;
 
+	// The window holding the news list, for the strategies' news filter (set once in News_Init).
+	internal static MainForm NewsInstance;
+
 	private static string News_FilePath()
 	{
 		return Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty, "weekly_news.txt");
@@ -40,6 +43,7 @@ public sealed partial class MainForm
 
 	private void News_Init()
 	{
+		NewsInstance = this;
 		try
 		{
 			using (RegistryKey key = Registry.CurrentUser.OpenSubKey(string_3 + "\\NewsOptions"))

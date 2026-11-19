@@ -2589,7 +2589,13 @@ public sealed partial class TradeLockerConnector : GInterface0
 		JObject r = Send(HttpMethod.Get, "/trade/accounts/" + accountId + "/positions", null, "GET_POSITIONS");
 		Dictionary<string, int> c = Cols("positionsConfig");
 		List<TlPosition> list = new List<TlPosition>();
-		foreach (JToken row in (r["d"]?["positions"] as JArray) ?? new JArray())
+		// A reply without the list (empty body, gateway page) is a failed refresh, not "no positions":
+		// read as empty it marked every position as closed by the broker.
+		if (!(r["d"]?["positions"] is JArray rows))
+		{
+			throw new System.IO.IOException("positions reply without a position list");
+		}
+		foreach (JToken row in rows)
 		{
 			TlPosition np = new TlPosition
 			{

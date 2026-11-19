@@ -87,6 +87,8 @@ public partial class OneLegStrategy
 
 	private bool? timeFilterInside;
 
+	private bool equityUnknownLogged;
+
 	// ---- Settings (strategy level, saved with the other strategy settings).
 
 	// Candle length in seconds (5 s to 1 h). Trades are held for a minute or two: 60 s by default.
@@ -242,6 +244,26 @@ public partial class OneLegStrategy
 		if (m.Candles.Add(DateTime.UtcNow, (bid + ask) / 2.0))
 		{
 			MarketOnCandle(ins);
+		}
+	}
+
+	// A fast quote while the trade account's prices are down (running strategy): candles and the
+	// fast-feed watch only, no trading decision.
+	private void MarketFastOnly(GClass47 symbol)
+	{
+		if (symbol == null)
+		{
+			return;
+		}
+		string name = symbol.Name ?? string.Empty;
+		string flat = name.Replace("/", string.Empty);
+		string autoName = AutoMapping ? AutoFastInstrument(name) : null;
+		foreach (TInstrument ins in lstInstruments.ToArray())
+		{
+			if (ins != null && (ins.Name == flat || ins.Name == name || (autoName != null && ins.Name == autoName)))
+			{
+				MarketFastQuote(ins, symbol.double_4, symbol.double_5);
+			}
 		}
 	}
 
@@ -447,25 +469,26 @@ public partial class OneLegStrategy
 		return new string[] { ins.Name ?? string.Empty, slow ?? string.Empty };
 	}
 
+	// The main window that holds the news list. A reference set by the main window itself: Application.OpenForms
+	// is neither thread safe nor cheap, and this is asked from the feed threads.
 	private static global::MainForm MainWindow()
 	{
-		try
-		{
-			return Application.OpenForms["MainWindow"] as global::MainForm;
-		}
-		catch
-		{
-			return null;
-		}
+		return global::MainForm.NewsInstance;
 	}
 
+	// Throws when the news list cannot be asked: the filter then blocks entries instead of letting them through.
 	private NewsHit NewsNow(TInstrument ins)
 	{
 		if (NewsNowSource != null)
 		{
 			return NewsNowSource(NewsNames(ins));
 		}
-		return MainWindow()?.NewsEventNow(NewsNames(ins));
+		global::MainForm main = MainWindow();
+		if (main == null)
+		{
+			throw new InvalidOperationException("the news list is not available");
+		}
+		return main.NewsEventNow(NewsNames(ins));
 	}
 
 	private NewsHit NewsNext(TInstrument ins)
@@ -494,7 +517,16 @@ public partial class OneLegStrategy
 		{
 			return null;
 		}
-		NewsHit hit = NewsNow(ins);
+		NewsHit hit;
+		try
+		{
+			hit = NewsNow(ins);
+		}
+		catch (Exception ex)
+		{
+			// Fail closed: an unknown news state never lets an entry through.
+			return "the news filter could not be checked (" + ex.Message + ")";
+		}
 		if (NewsAction == 1 && hit != null)
 		{
 			return "news " + hit.Describe();
@@ -624,6 +656,7 @@ public partial class OneLegStrategy
 		watchSlowQuotes.Known = false;
 		watchSlowTrade.Known = false;
 		timeFilterInside = null;
+		equityUnknownLogged = false;
 		foreach (TInstrument ins in lstInstruments.ToArray())
 		{
 			if (ins == null)
@@ -789,6 +822,19 @@ public partial class OneLegStrategy
 			}
 			timeFilterInside = inside;
 		}
+	}
+
+	// Equity protection is on but the trade account reports no equity (DXtrade does not decode it, or the
+	// account has not sent it yet): the equity limits cannot fire, so say so once per run instead of
+	// staying silent. 30 s after the start, so a connector that sends equity a little later is not reported.
+	private void MarketEquityUnknown()
+	{
+		if (equityUnknownLogged || (DateTime.Now - marketStartTime).TotalSeconds < 30.0)
+		{
+			return;
+		}
+		equityUnknownLogged = true;
+		WriteLog("WARNING Equity protection is INACTIVE: the trade account " + SlowSessionName + " (" + (SlowSession?.quoteConnectionType.ToString() ?? "?") + ") reports no equity, so MaxEquityLossPercent / MaxEquityLossValue / EquityLowBarrier cannot trigger.");
 	}
 
 	private void WatchConnection(ConnWatch w, GInterface0 c, string what, string downEffect)
@@ -968,12 +1014,14 @@ public partial class OneLegStrategy
 			double ask = ins.CurrAsk;
 			StringBuilder sb = new StringBuilder();
 			sb.Append("Order #").Append(order.ExchangeOrderId).Append('[').Append(order.Symbol).Append("] P/L at open: ");
+			double points = 0.0;
+			double money = double.NaN;
 			if (bid > 0.0 && ask > 0.0)
 			{
 				double closeNow = buy ? bid : ask;
-				double points = (buy ? (bid - order.FillPrice) : (order.FillPrice - ask)) / point;
+				points = (buy ? (bid - order.FillPrice) : (order.FillPrice - ask)) / point;
 				sb.Append(SignedText(points)).Append(" points");
-				double money = MarketProfitAt(order, closeNow);
+				money = MarketProfitAt(order, closeNow);
 				if (!double.IsNaN(money))
 				{
 					sb.Append(" = ").Append(MoneyText(money));
@@ -992,6 +1040,12 @@ public partial class OneLegStrategy
 				double gap = (buy ? (target - order.FillPrice) : (order.FillPrice - target)) / point;
 				sb.Append("; at the fast feed's price ").Append(SignedText(gap)).Append(" points");
 				double gapMoney = MarketProfitAt(order, target);
+				if (SlowSession?.quoteConnectionType == SessionType.MT4)
+				{
+					// MT4 gives the broker's floating P/L of the ticket, whatever the price asked: scale the
+					// money at the current price to the fast price (P/L is linear in the price).
+					gapMoney = (!double.IsNaN(money) && Math.Abs(points) > 1E-09) ? (money * gap / points) : double.NaN;
+				}
 				if (!double.IsNaN(gapMoney))
 				{
 					sb.Append(" = ").Append(MoneyText(gapMoney));

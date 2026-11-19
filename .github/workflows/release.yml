@@ -55,6 +55,29 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Output "DAAS v$version`n$notes"
 
+      # Nothing is published unless every test passes: a release reaches every running DAAS.
+      - name: Build and test
+        shell: pwsh
+        run: |
+          ./build.ps1
+          $tmp = $env:RUNNER_TEMP
+          dotnet run --project tests/oneleg-market -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'tests/oneleg-market failed' }
+          dotnet run --project tests/oneleg-partials -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'tests/oneleg-partials failed' }
+          foreach ($t in @('binance-fix', 'dxtrade')) {
+            dotnet build "tests/$t" -c Release -o "$tmp/$t"
+            if ($LASTEXITCODE -ne 0) { throw "tests/$t did not build" }
+            $exe = Get-ChildItem "$tmp/$t" -Filter '*-tests.exe' | Select-Object -First 1
+            & $exe.FullName
+            if ($LASTEXITCODE -ne 0) { throw "tests/$t failed" }
+          }
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo "/out:$tmp/lotstep.exe" tests/tradelocker-lotstep/Program.cs src/TradeLockerLots.cs
+          if ($LASTEXITCODE -ne 0) { throw 'tests/tradelocker-lotstep did not build' }
+          & "$tmp/lotstep.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'tests/tradelocker-lotstep failed' }
+
       - name: Build and publish
         shell: pwsh
         env:

@@ -13,7 +13,14 @@ Compared with the original 1.71.0 binary this build:
 - is rebuilt from deobfuscated source, with the obfuscator's runtime layers replaced
   (string table → `src/daas_strings.dat`, type names → `src/typemap.dat`, packed resources → `tools/`);
 - fixes strategies that showed **Running** after their worker had died;
-- protects saved strategies from being wiped by a failed load, with automatic `.reg` backups;
+- protects saved strategies from being wiped by a failed load, with automatic `.reg` backups (OneLeg,
+  OneLegRC, Lock, CryptoLock, BrightDuo, BrightTrio and LPooling used to swallow their own load errors and
+  were then saved half-loaded; a load error now shows the warning and nothing is saved);
+- stores the MT4, MT5 and FIX passwords DPAPI-encrypted for the Windows user (as TradeLocker and DXtrade),
+  so the registry and the `.reg` backups no longer hold them in plain text. Older DAAS versions cannot read
+  the encrypted value, and a `.reg` backup moved to another PC or Windows user needs the passwords entered again;
+- checks the FIX server's TLS certificate (it accepted any certificate). For a broker with a self-signed
+  certificate set the environment variable `DAAS_FIX_INSECURE_TLS=1`;
 - adds **Telegram** remote control and alerts (main menu → *Telegram* → *Telegram settings…*):
   dashboard, start / stop / flatten, and a button editor for every strategy and instrument setting;
 - adds a **command line** (`daas status`, `daas stop …`, `daas set …`, `daas logs …`) for local and SSH use.
@@ -99,13 +106,21 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 Configured from the app (*Telegram → Telegram settings…*) and stored in `telegram_config.json`
 next to `DAAS.exe` — that file holds the bot token and is deliberately **not** in this repository.
 Only the Telegram user IDs listed there can control DAAS; everyone else is just told their ID.
+A group ID in the list gets the alerts, but in a group only the listed users' commands are obeyed
+(both the chat and the sender must be listed). *Detect my ID* only takes a private chat with the bot.
+Commands and button presses sent while DAAS was not polling (closed, updating, offline) are not run
+later: at start they are dropped (the *online* message says how many), a message older than 2 min is
+answered *Not executed*, and button presses after a polling gap of more than 90 s are answered *Expired*.
+Edited messages are not executed. *▶️ Start* / `/run` on a running strategy does nothing.
 
 *💼 Account* (or `/account`, `/positions`, `/history [days]`) shows the broker account from
 DAAS's own MT5 connection: balance, equity, floating P/L, margin and level, leverage, profit
 closed today and over 7 days; open positions with live P/L and the strategy that owns each one
 (matched by order comment); closed trades for today / 7 / 30 days with win rate, profit factor,
 per-strategy net and deposits. Server calls run on the bot's thread, never on the UI thread
-(`MainForm.Account.cs`). `daas tg TEXT` previews any bot answer locally without sending it.
+(`MainForm.Account.cs`). `daas tg TEXT` previews a bot screen locally without sending it; only screens
+that read (dashboard, cards, settings pages, account, confirmations) — anything that would start, stop,
+close, edit or update is refused, use the matching `daas` command.
 
 `/update` checks for / installs a DAAS update (see *Updates*); a new release is also announced
 there by itself, with an *Update now* button.
@@ -282,7 +297,9 @@ Symbols tab (unticked). The password is stored DPAPI-encrypted for the Windows u
   closes (web platform, stop-out) is reported as a close (`DXX…` client id) at the close price, or at
   the last price when DXtrade only drops it from the position list.
 - Balance and equity are not shown yet (*💼 Account* says so; the open positions and floating P/L
-  are shown).
+  are shown). So a strategy's **equity protection** (MaxEquityLossPercent / MaxEquityLossValue /
+  EquityLowBarrier) **cannot trigger on a DXtrade account**; OneLeg logs a `WARNING Equity protection is
+  INACTIVE` line 30 s after the start when it is switched on.
 - An order is never resent: if DXtrade does not answer the request, the outcome is looked up on the
   websocket, and after 90 s it is reported with 'check at the broker'.
 - Tested only against a mock server so far: try it on a demo account first. Test:

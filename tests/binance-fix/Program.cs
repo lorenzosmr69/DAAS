@@ -154,6 +154,8 @@ internal static class BinanceFixTest
 		Check(Ed25519.ParsePrivateKey("-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----", out why) == null && why.Contains("password"), "encrypted key refused: " + why);
 		Check(Ed25519.ParsePrivateKey("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----", out why) == null && why.Contains("Ed25519"), "RSA key refused: " + why);
 		Check(Ed25519.ParsePrivateKey("not a key!", out why) == null, "garbage refused: " + why);
+		// A valid Ed25519 key whose base64 happens to contain "RSA" (about 1 key in 800) is not taken for an RSA key.
+		Check(Ed25519.ParsePrivateKey("-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIIyQZgKMe9CohaaDm1kYL7I2IRYRSAgKi2oWkuwdPcGA\n-----END PRIVATE KEY-----", out why) is byte[] rsaLike && ToHex(rsaLike) == "8c9066028c7bd0a885a6839b59182fb23621161148080a8b6a1692ec1d3dc180", "Ed25519 key with 'RSA' inside its base64 accepted " + why);
 	}
 
 	private static void FixEncoding()

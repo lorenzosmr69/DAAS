@@ -108,6 +108,13 @@ internal sealed class TelegramControl
 	private int offset;
 	private volatile bool running;
 
+	// A command older than this when it arrives (DAAS was closed, updating or offline) is not executed.
+	private const double MaxCommandAgeSeconds = 120.0;
+
+	// Last time getUpdates answered. Button presses carry no time of their own: after a longer gap the
+	// presses in the batch may be from long ago, so they are not executed either.
+	private DateTime lastPollUtc = DateTime.MinValue;
+
 	// First getUpdates 409 of the current run of conflicts; null while polling works.
 	private DateTime? conflictSince;
 
@@ -214,11 +221,22 @@ internal sealed class TelegramControl
 		catch
 		{
 		}
+		// Commands and button presses queued while DAAS was not polling (closed, updating, offline) are
+		// dropped, not executed against today's market: Telegram keeps them for up to 24 hours.
+		int skipped = 0;
+		try
+		{
+			skipped = await SkipBacklogAsync();
+		}
+		catch
+		{
+		}
+		lastPollUtc = DateTime.UtcNow;
 		foreach (long c in allowed)
 		{
 			try
 			{
-				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady v" + MainForm.AppVersion + InstanceSeparation.Label() + " is online.", MainForm.Telegram_MenuKeyboard()));
+				await SendAsync(c, new TelegramView("🟢 DAAS by @MelodyTrady v" + MainForm.AppVersion + InstanceSeparation.Label() + " is online." + ((skipped > 0) ? ("\n" + skipped + " command(s) sent while it was offline were ignored: send them again if still wanted.") : string.Empty), MainForm.Telegram_MenuKeyboard()));
 				TelegramView home = Dispatch(() => mainForm_0.Telegram_Handle(c, "/status"));
 				if (home != null)
 				{
@@ -233,10 +251,14 @@ internal sealed class TelegramControl
 		{
 			try
 			{
+				// Edited messages are not asked for: editing an old "/flatten X" must not run it again.
 				string url = "https://api.telegram.org/bot" + token + "/getUpdates?timeout=30&offset=" + offset +
-					"&allowed_updates=" + Uri.EscapeDataString("[\"message\",\"edited_message\",\"callback_query\"]");
+					"&allowed_updates=" + Uri.EscapeDataString("[\"message\",\"callback_query\"]");
 				string json = await http.GetStringAsync(url);
 				conflictSince = null;
+				DateTime polledUtc = DateTime.UtcNow;
+				bool afterGap = (polledUtc - lastPollUtc).TotalSeconds > 90.0;
+				lastPollUtc = polledUtc;
 				JObject root = JObject.Parse(json);
 				if (root["ok"] == null || !(bool)root["ok"])
 				{
@@ -257,10 +279,10 @@ internal sealed class TelegramControl
 					}
 					if (upd["callback_query"] != null)
 					{
-						await HandleCallbackAsync(upd["callback_query"]);
+						await HandleCallbackAsync(upd["callback_query"], afterGap);
 						continue;
 					}
-					JToken msg = upd["message"] ?? upd["edited_message"];
+					JToken msg = upd["message"];
 					if (msg == null)
 					{
 						continue;
@@ -272,10 +294,15 @@ internal sealed class TelegramControl
 						continue;
 					}
 					long chatId = (long)chat["id"];
+					long fromId = (msg["from"]?["id"] != null) ? (long)msg["from"]["id"] : 0L;
 					string text = (string)textTok;
 					try
 					{
-						ChatSeen?.Invoke(chatId, (string)msg["from"]?["first_name"] ?? (string)chat["title"] ?? string.Empty);
+						// "Detect my ID": people writing in a private chat, never a group.
+						if ((string)chat["type"] == "private" && fromId != 0L)
+						{
+							ChatSeen?.Invoke(fromId, (string)msg["from"]?["first_name"] ?? string.Empty);
+						}
 					}
 					catch
 					{
@@ -284,9 +311,15 @@ internal sealed class TelegramControl
 					{
 						continue;
 					}
-					if (!IsAllowed(chatId))
+					if (!IsAllowed(chatId, fromId))
 					{
-						await TrySendAsync(chatId, new TelegramView("👋 Your Telegram ID is <code>" + chatId + "</code>\n\nTo control DAAS from here, add it in DAAS → <b>Telegram</b> → <b>Telegram settings</b> → User IDs.", html: true));
+						await TrySendAsync(chatId, new TelegramView("👋 Your Telegram ID is <code>" + fromId + "</code>" + ((fromId != chatId) ? (" (this chat: <code>" + chatId + "</code>)") : string.Empty) + "\n\nTo control DAAS from here, add it in DAAS → <b>Telegram</b> → <b>Telegram settings</b> → User IDs.", html: true));
+						continue;
+					}
+					double age = (msg["date"] != null) ? (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - (long)msg["date"]) : 0.0;
+					if (age > MaxCommandAgeSeconds)
+					{
+						await TrySendAsync(chatId, new TelegramView("⌛ Not executed: \"" + text.Trim() + "\" was sent " + ((int)age) + " s ago (DAAS was not reachable). Send it again if still wanted."));
 						continue;
 					}
 					TelegramView reply = Dispatch(() => mainForm_0.Telegram_Handle(chatId, text.Trim()));
@@ -338,15 +371,21 @@ internal sealed class TelegramControl
 	}
 
 	// A button press: run the action, show its toast, then redraw the same message in place.
-	private async Task HandleCallbackAsync(JToken cb)
+	private async Task HandleCallbackAsync(JToken cb, bool afterGap)
 	{
 		string cbId = (string)cb["id"];
 		string data = (string)cb["data"] ?? string.Empty;
 		JToken msg = cb["message"];
-		long chatId = (msg != null && msg["chat"] != null) ? (long)msg["chat"]["id"] : (long)cb["from"]["id"];
-		if (!IsAllowed(chatId))
+		long fromId = (long)cb["from"]["id"];
+		long chatId = (msg != null && msg["chat"] != null) ? (long)msg["chat"]["id"] : fromId;
+		if (!IsAllowed(chatId, fromId))
 		{
 			await TryAnswerAsync(cbId, "Unauthorized");
+			return;
+		}
+		if (afterGap)
+		{
+			await TryAnswerAsync(cbId, "Expired (DAAS was not reachable): press again");
 			return;
 		}
 		TelegramView view = Dispatch(() => mainForm_0.Telegram_Callback(chatId, data));
@@ -370,10 +409,40 @@ internal sealed class TelegramControl
 		}
 	}
 
-	// An empty allow-list allows nobody (everyone just gets told their ID).
-	private bool IsAllowed(long chatId)
+	// An empty allow-list allows nobody (everyone just gets told their ID). Both the chat and the person
+	// must be listed: in a private chat they are the same ID; in a listed group (for the alerts) only
+	// listed users are obeyed, not every member of the group.
+	private bool IsAllowed(long chatId, long fromId)
 	{
-		return allowed.Contains(chatId);
+		return allowed.Contains(chatId) && allowed.Contains(fromId);
+	}
+
+	// Confirms everything queued for the bot without running it; returns how many were dropped.
+	private async Task<int> SkipBacklogAsync()
+	{
+		int skipped = 0;
+		for (int round = 0; round < 50; round++)
+		{
+			JObject root = JObject.Parse(await http.GetStringAsync("https://api.telegram.org/bot" + token + "/getUpdates?timeout=0&offset=" + offset));
+			JArray results = root["result"] as JArray;
+			if (results == null || results.Count == 0)
+			{
+				break;
+			}
+			foreach (JToken upd in results)
+			{
+				int updateId = (int)upd["update_id"];
+				if (updateId >= offset)
+				{
+					offset = updateId + 1;
+				}
+				if (upd["callback_query"] != null || upd["message"]?["text"] != null)
+				{
+					skipped++;
+				}
+			}
+		}
+		return skipped;
 	}
 
 	// "@botname" for a token, via getMe. Throws with Telegram's description when the token is bad.
@@ -412,12 +481,13 @@ internal sealed class TelegramControl
 				foreach (JToken u in (root["result"] as JArray) ?? new JArray())
 				{
 					offset = (long)u["update_id"] + 1;
-					JToken msg = u["message"] ?? u["edited_message"];
-					if (msg?["chat"] != null)
+					JToken msg = u["message"];
+					// Private chats only: "Detect my ID" adds a person, never a whole group.
+					if (msg?["chat"] != null && (string)msg["chat"]["type"] == "private" && msg["from"]?["id"] != null)
 					{
 						// Acknowledge it so the bot does not process it again later.
 						await client.GetStringAsync(baseUrl + "?timeout=0&offset=" + offset);
-						return Tuple.Create((long)msg["chat"]["id"], (string)msg["from"]?["first_name"] ?? string.Empty);
+						return Tuple.Create((long)msg["from"]["id"], (string)msg["from"]["first_name"] ?? string.Empty);
 					}
 				}
 			}

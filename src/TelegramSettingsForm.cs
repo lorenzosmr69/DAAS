@@ -125,7 +125,7 @@ internal sealed class TelegramSettingsForm : Form
 		lblDetect.AutoSize = true;
 		users.Controls.Add(lblDetect, 1, 1);
 		users.SetColumnSpan(lblDetect, 2);
-		Label usersHint = Hint("Only these Telegram users can control DAAS, and they all get the alerts.\nSeparate several IDs with commas. Not sure of yours? Press Detect my ID.", 0);
+		Label usersHint = Hint("Only these Telegram users can control DAAS, and they all get the alerts.\nSeparate several IDs with commas. Not sure of yours? Press Detect my ID (in a private chat with the bot).\nA group ID listed here gets the alerts; in it only the listed users can give commands.", 0);
 		users.Controls.Add(usersHint, 1, 2);
 		users.SetColumnSpan(usersHint, 2);
 

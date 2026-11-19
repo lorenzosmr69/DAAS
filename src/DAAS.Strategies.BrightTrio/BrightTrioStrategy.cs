@@ -3161,6 +3161,9 @@ public partial class BrightTrioStrategy : GInterface3
 		catch (Exception ex)
 		{
 			WriteLog(Class439.smethod_0(-435365024) + ex.Message);
+			// Not swallowed: a half-loaded strategy would be saved over its complete settings by the next
+			// save (every 5 minutes and on exit). MainForm marks the load as failed and saves nothing.
+			throw;
 		}
 	}
 

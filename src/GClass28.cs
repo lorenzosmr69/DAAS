@@ -691,7 +691,12 @@ public sealed class GClass28 : GInterface0
 			RegistryKey registryKey = currentUser.CreateSubKey(AppKey);
 			registryKey.SetValue(Class439.smethod_0(-435288089), string_5);
 			registryKey.SetValue(Class439.smethod_0(-435275297), uint_0);
-			registryKey.SetValue(Class439.smethod_0(-435388141), string_6);
+			// DPAPI-encrypted for this Windows user (as TradeLocker / DXtrade): the registry and its .reg backups no longer hold it in plain text.
+			string protectedPassword = TradeLockerConnector.Protect(string_6);
+			if (protectedPassword != null)
+			{
+				registryKey.SetValue(Class439.smethod_0(-435388141), protectedPassword);
+			}
 			registryKey.SetValue(Class439.smethod_0(-435306291), Host);
 			registryKey.SetValue(Class439.smethod_0(-435305829), int_1);
 			registryKey.SetValue(Class439.smethod_0(-435288075), string_8);
@@ -747,7 +752,7 @@ public sealed class GClass28 : GInterface0
 			RegistryKey registryKey = currentUser.CreateSubKey(AppKey);
 			string_5 = registryKey.GetValue(Class439.smethod_0(-435288089), string.Empty).ToString();
 			uint_0 = uint.Parse(registryKey.GetValue(Class439.smethod_0(-435275297), Class439.smethod_0(-435408758)).ToString());
-			string_6 = registryKey.GetValue(Class439.smethod_0(-435388141), string.Empty).ToString();
+			string_6 = TradeLockerConnector.Unprotect(registryKey.GetValue(Class439.smethod_0(-435388141), string.Empty).ToString());
 			method_0(registryKey.GetValue(Class439.smethod_0(-435306291), string.Empty).ToString());
 			int_1 = int.Parse(registryKey.GetValue(Class439.smethod_0(-435305829), Class439.smethod_0(-435408758)).ToString());
 			string_8 = registryKey.GetValue(Class439.smethod_0(-435288075), string.Empty).ToString();
