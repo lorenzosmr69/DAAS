@@ -1055,6 +1055,14 @@ public sealed partial class MainForm : Form
 		{
 			Trace.WriteLine("update: " + ex);
 		}
+		try
+		{
+			News_Init();
+		}
+		catch (Exception ex)
+		{
+			Trace.WriteLine("news: " + ex);
+		}
 			gForm.Close();
 			if (!bool_0)
 			{
@@ -1596,36 +1604,10 @@ public sealed partial class MainForm : Form
 		}
 	}
 
+	// News filter of the other strategy types (OneLeg asks NewsEventNow with the broker symbol too).
 	public bool method_32(string string_16)
 	{
-		for (int i = 0; i < list_2.Count; i++)
-		{
-			try
-			{
-				GClass16 gClass = list_2[i];
-				if (gClass.bool_0)
-				{
-					double num = (gClass.dateTime_0 - DateTime.Now).TotalSeconds;
-					double num2 = (DateTime.Now - gClass.dateTime_0).TotalSeconds;
-					if (gclass88_0.UnitsPrior == 1)
-					{
-						num = (gClass.dateTime_0 - DateTime.Now).TotalMilliseconds;
-					}
-					if (gclass88_0.UnitsAfter == 1)
-					{
-						num2 = (DateTime.Now - gClass.dateTime_0).TotalMilliseconds;
-					}
-					if (((DateTime.Now < gClass.dateTime_0 && num < (double)gclass88_0.SecondsPrior) || (DateTime.Now > gClass.dateTime_0 && num2 < (double)gclass88_0.SecondsAfter)) && (string_16.ToUpper().Contains(gClass.string_1.ToUpper()) || gClass.string_1.ToUpper() == Class439.smethod_0(-435357187)))
-					{
-						return true;
-					}
-				}
-			}
-			catch
-			{
-			}
-		}
-		return false;
+		return NewsEventNow(new string[] { string_16 }) != null;
 	}
 
 	private void H_Load(object sender, EventArgs e)
@@ -2202,6 +2184,17 @@ public sealed partial class MainForm : Form
 					try
 					{
 						GClass10.smethod_0(list_1[j]).ProcessTick(fXSession, gclass47_0);
+					}
+					catch
+					{
+					}
+				}
+				else if (GClass10.smethod_0(list_1[j]) is DAAS.Strategies.OneLeg.OneLegStrategy idleOneLeg)
+				{
+					// Stopped One Leg: only its candles are built, so its market filters are ready when it starts.
+					try
+					{
+						idleOneLeg.FeedIdleQuote(fXSession, gclass47_0);
 					}
 					catch
 					{
@@ -2943,7 +2936,10 @@ public sealed partial class MainForm : Form
 
 	private void toolStripMenuItem_25_Click(object sender, EventArgs e)
 	{
-		new GForm35(gclass88_0, list_2, string_3, gclass57_0).ShowDialog();
+		if (new GForm35(gclass88_0, list_2, string_3, gclass57_0).ShowDialog() == DialogResult.OK)
+		{
+			News_SavedByUser();
+		}
 	}
 
 	private void toolStripMenuItem_8_Click(object sender, EventArgs e)

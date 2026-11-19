@@ -158,17 +158,22 @@ public sealed class GForm35 : Form
 
 	private void button_2_Click(object sender, EventArgs e)
 	{
-		if (list_1.Count > 0)
+		// The strategies read the list from their threads (MainForm.NewsEventNow locks it too).
+		lock (list_0)
 		{
-			list_0.Clear();
-			list_0.AddRange(list_1);
+			if (list_1.Count > 0)
+			{
+				list_0.Clear();
+				list_0.AddRange(list_1);
+			}
 		}
 		string text = string.Empty;
 		for (int i = 0; i < list_0.Count; i++)
 		{
 			text = text + list_0[i].method_1() + Class439.smethod_0(-435405166);
 		}
-		File.WriteAllText(Class439.smethod_0(-435357205), text);
+		// In the DAAS folder (it used to go to the working directory), where DAAS loads it at start.
+		File.WriteAllText(Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? string.Empty, Class439.smethod_0(-435357205)), text);
 		gclass88_0.SymbolsFilterEnabled = checkBox_0.Checked;
 		gclass88_0.SymbolsFilter = textBox_0.Text;
 		gclass88_0.IgnoreFilterEnabled = checkBox_1.Checked;

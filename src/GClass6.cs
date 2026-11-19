@@ -115,66 +115,120 @@ public sealed class GClass6 : List<GClass16>, IDisposable
 		return string_2.Replace(Class439.smethod_0(-435282485), string.Empty).Replace(Class439.smethod_0(-435282470), string.Empty).Trim();
 	}
 
+	// Events skipped by the last Parse: no time of day (All Day, Tentative, ...) or unreadable.
+	public int Skipped;
+
+	// News dialog: download and parse, problems shown in a message box.
 	public bool method_0()
 	{
-		WebClient webClient = new WebClient();
-		string text = string.Empty;
-		XDocument xDocument = null;
-		ServicePointManager.Expect100Continue = false;
-		ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
-		bool flag = false;
-		try
+		if (!Download(out string text, out string error))
 		{
-			text = webClient.DownloadString(new Uri(string_0));
-			flag = true;
-		}
-		catch (Exception)
-		{
-		}
-		if (!flag)
-		{
-			MessageBox.Show(Class439.smethod_0(-435282477));
+			MessageBox.Show(Class439.smethod_0(-435282477) + "\n" + error);
 			return false;
 		}
+		if (!Parse(text, out error))
+		{
+			MessageBox.Show(Class439.smethod_0(-435282506) + error);
+			return false;
+		}
+		return true;
+	}
+
+	// The calendar XML (no message boxes: also used by the automatic refresh).
+	public bool Download(out string xml, out string error)
+	{
+		xml = string.Empty;
+		error = string.Empty;
 		try
 		{
-			xDocument = XDocument.Parse(text, LoadOptions.None);
+			ServicePointManager.Expect100Continue = false;
+			ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+			HttpWebRequest request = (HttpWebRequest)WebRequest.Create(new Uri(string_0));
+			request.Timeout = 20000;
+			request.ReadWriteTimeout = 20000;
+			request.UserAgent = "DAAS";
+			using (WebResponse response = request.GetResponse())
+			using (System.IO.StreamReader reader = new System.IO.StreamReader(response.GetResponseStream()))
+			{
+				xml = reader.ReadToEnd();
+			}
+			return true;
 		}
-		catch (Exception ex2)
+		catch (Exception ex)
 		{
-			MessageBox.Show(Class439.smethod_0(-435282506) + ex2.Message);
+			error = ex.Message;
+			return false;
+		}
+	}
+
+	// Replaces the list with the calendar's events. The calendar's times are UTC; they are converted
+	// to the PC clock with the offset of the event's own date (correct across a DST change). An event
+	// without a time of day (All Day, Tentative, a date range) cannot have a news window and is
+	// skipped, as is one that cannot be read; the other events still load (one such event used to
+	// abort the whole load). An impact the list does not know (e.g. Non-Economic) becomes None.
+	public bool Parse(string xml, out string error)
+	{
+		error = string.Empty;
+		Skipped = 0;
+		XDocument xDocument;
+		try
+		{
+			xDocument = XDocument.Parse(xml, LoadOptions.None);
+		}
+		catch (Exception ex)
+		{
+			error = ex.Message;
+			return false;
+		}
+		if (xDocument.Root == null)
+		{
+			error = "empty document";
 			return false;
 		}
 		Clear();
 		CultureInfo invariantCulture = CultureInfo.InvariantCulture;
-		foreach (XElement item in xDocument.Root.Elements(Class439.smethod_0(-435374427)))
+		foreach (XElement item in xDocument.Root.Elements("event"))
 		{
 			try
 			{
 				GClass16 gClass = new GClass16();
-				gClass.string_0 = item.Element(Class439.smethod_0(-435282575)).Value;
-				gClass.string_1 = item.Element(Class439.smethod_0(-435282611)).Value;
-				gClass.impact_0 = (Impact)Enum.Parse(typeof(Impact), item.Element(Class439.smethod_0(-435282593)).Value);
-				Match match = Regex.Match(item.Element(Class439.smethod_0(-435282648)).Value.Replace(Class439.smethod_0(-435282629), string.Empty), Class439.smethod_0(-435282634));
-				if (match.Value != string.Empty)
+				gClass.string_0 = smethod_0(item.Element("title")?.Value ?? string.Empty);
+				gClass.string_1 = smethod_0(item.Element("country")?.Value ?? string.Empty);
+				gClass.impact_0 = Enum.TryParse(smethod_0(item.Element("impact")?.Value ?? string.Empty), ignoreCase: true, out Impact impact) ? impact : Impact.None;
+				gClass.double_0 = smethod_2(item.Element("forecast")?.Value);
+				gClass.double_1 = smethod_2(item.Element("previous")?.Value);
+				string date = smethod_0(item.Element("date")?.Value ?? string.Empty);
+				string time = smethod_0(item.Element("time")?.Value ?? string.Empty);
+				if (!DateTime.TryParseExact(date, "MM-dd-yyyy", invariantCulture, DateTimeStyles.None, out DateTime day) || !DateTime.TryParseExact(time, "h:mmtt", invariantCulture, DateTimeStyles.None, out DateTime clock))
 				{
-					gClass.double_0 = double.Parse(match.Value);
+					Skipped++;
+					continue;
 				}
-				match = Regex.Match(item.Element(Class439.smethod_0(-435282670)).Value.Replace(Class439.smethod_0(-435282629), string.Empty), Class439.smethod_0(-435282634));
-				if (match.Value != string.Empty)
-				{
-					gClass.double_1 = double.Parse(match.Value);
-				}
-				gClass.dateTime_0 = DateTime.ParseExact(item.Element(Class439.smethod_0(-435282707)).Value.Trim(), Class439.smethod_0(-435282696), invariantCulture).Add(DateTime.ParseExact(item.Element(Class439.smethod_0(-435389861)).Value.Trim(), Class439.smethod_0(-435282743), invariantCulture).TimeOfDay).AddSeconds((DateTime.Now - DateTime.UtcNow).TotalSeconds);
+				DateTime utc = DateTime.SpecifyKind(day.Date.Add(clock.TimeOfDay), DateTimeKind.Utc);
+				gClass.dateTime_0 = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.Local), DateTimeKind.Unspecified);
 				Add(gClass);
 			}
-			catch (Exception ex3)
+			catch (Exception)
 			{
-				MessageBox.Show(Class439.smethod_0(-435282726) + item.Element(Class439.smethod_0(-435282575)).Value + Class439.smethod_0(-435282811) + ex3.Message);
-				return false;
+				Skipped++;
 			}
 		}
 		return true;
+	}
+
+	// Leading number of a forecast / previous value ("0.3%", "&lt;1.0", "65K"), 0 when none.
+	private static double smethod_2(string value)
+	{
+		if (string.IsNullOrEmpty(value))
+		{
+			return 0.0;
+		}
+		Match match = Regex.Match(smethod_0(value).Replace("&lt;", string.Empty).Replace("<", string.Empty), "^[-+]?[0-9]*\\.?[0-9]+");
+		if (match.Value != string.Empty && double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double result))
+		{
+			return result;
+		}
+		return 0.0;
 	}
 
 	public static GClass85 smethod_1(string string_2, string string_3, IndicatorSource indicatorSource_0, GClass38 gclass38_0)

@@ -80,10 +80,19 @@ instrument strategies are handled automatically). US30 here has Digits 2: a pric
 - `StopLoss`, `TakeProfit` - hidden (virtual) exits in points; their ratio and size set the
   win rate / payoff trade-off. Compare with the exit slippage `analyze` reports.
 - `MaxSpreadFast`, `MaxSpreadSlow` - skip signals when spreads are wide (often where losses come from).
-- `Slippage`, `OrderLifeTime`, `MinOrdLifetime`, `DealyedEntry` / `MaxSecondsToEntry` - execution.
+- `Slippage`, `OrderLifeTime`, `MinOrdLifetime` - execution.
 - `MinProfit`, `PipsForMinProfit`, `TrailingStep`, `TrailingUnits` - profit locking / trailing.
 - `OffsetCalc`, `SlowBidOffset`, `SlowAskOffset` - broker price offset correction.
-- `PreExitTolerance`, `PostExitTolerance`, `DynamicTolerance` (+ `...Enabled`) - exit tolerances.
+- **No effect in OneLeg** (saved and shown, never read by the strategy code - don't spend variants
+  on them): `DealyedEntry`, `MaxSecondsToEntry`, `PreExitTolerance`, `PostExitTolerance`,
+  `DynamicTolerance` (+ `...Enabled`), `MaxOrdersTotal` (OneLeg opens at most 1 order per instrument).
+- `CandleDiffFactor` (strategy setting, 0 = off) - DiffToOpen becomes at least this many average
+  candles (ATR(`CandleAtrPeriod`) of `CandleTimeframeSec` candles of the fast feed). Try 0.5 / 1 / 1.5:
+  fewer signals in volatile periods, the ones left are larger than normal candle noise.
+- `TrendFilter` (+ `TrendMaType`, `TrendMaPeriod`, `TrendSwingBars`, `TrendStrengthAtr`) - buy only in
+  a BULLISH market, sell only in a BEARISH one (MA distance in ATRs + swing structure). The log says
+  each trend change and every signal it skipped (`not opened: trend ...`); `daas show` shows the
+  current trend per instrument. Compare skipped-signal counts with the control before judging.
 - `PartialCount`, `PartialPercent`, `PartialDelaySec`, `PartialIntervalSec`, `PartialOnlyInProfit`,
   `PartialMinProfit`, `PartialBreakEven`, `PartialBEOffset` - partial closes (strategy settings, off
   at `PartialCount` 0; sessions MT4 / MT5 / TradeLocker / FIX). SL/TP/trailing stay active, so a

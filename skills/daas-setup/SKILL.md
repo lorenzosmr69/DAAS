@@ -72,6 +72,31 @@ strategy settings, not instrument settings (`daas settings NAME`, section "Parti
 - Example strategy settings: `"settings": { "PartialCount": "1", "PartialPercent": "50", "PartialDelaySec": "10" }`
   (top-level `settings`, not an item).
 
+### OneLeg candles & trend, trading hours, news (strategy settings)
+
+Candles of the fast feed's mid price per instrument, `CandleTimeframeSec` long (default 60 — about
+the time a trade is held), built also while the strategy is stopped.
+
+- `CandleDiffFactor` (0 = off, the default): DiffToOpen is at least this many average candles
+  (ATR(`CandleAtrPeriod`, default 14)); the instrument's `DiffToOpen` stays the minimum. Until
+  `CandleAtrPeriod` candles exist the configured DiffToOpen applies.
+- `TrendFilter` (off by default): BULLISH = buy only, BEARISH = sell only, NEUTRAL = both, combined
+  with each instrument's `allowedDirection` (both must allow a side). BULLISH needs the close at least
+  `TrendStrengthAtr` ATRs (default 0.5) above the `TrendMaType` (EMA/SMA) `TrendMaPeriod` (50) and a
+  rising structure (higher swing highs and lows, swings confirmed by `TrendSwingBars` (3) candles each
+  side, or a close above the last swing high); BEARISH mirrored. No restriction until
+  max(`TrendMaPeriod`, `CandleAtrPeriod`) candles exist.
+- `TimeToStartTrade` / `TimeToStopTrade`: PC clock; start = stop (e.g. both 00:00) = no limit;
+  00:00 works as a bound (00:00-08:00, 22:00-00:00). Only new entries are limited.
+- `UseNewsFilter` + `NewsAction`: 1 = don't trade on news, **0 = trade ONLY on news** (the window
+  default). Events: menu News > Configure news filter (window seconds before / after, currencies,
+  impact); loaded at DAAS start and downloaded again every 6 h while a strategy uses the filter. A
+  USD event also pauses US indices, gold, silver and oil; EUR: DAX/DE40/EU50/CAC...; GBP: UK100; JPY:
+  JP225; AUD: AUS200.
+- Not used by OneLeg (saved only): `MaxOrdersTotal`, `DealyedEntry`, `MaxSecondsToEntry`,
+  `PreExitTolerance`, `PostExitTolerance`, `DynamicTolerance`.
+- Example: `"settings": { "CandleDiffFactor": "1", "TrendFilter": "True", "CandleTimeframeSec": "60" }`.
+
 ## Known pitfalls (verified)
 
 - **A session only streams the symbols in its own symbol list** - e.g. `Pepper` currently lists

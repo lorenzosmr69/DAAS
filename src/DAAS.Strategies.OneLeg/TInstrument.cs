@@ -119,6 +119,9 @@ public class TInstrument : RegistrySaver
 
 	public FixedSizeList spreads = new FixedSizeList();
 
+	// Candles, trend and log state of the market filters (runtime only; a field, so neither saved nor copied).
+	public InstrumentMarket Market = new InstrumentMarket();
+
 	public bool Enabled
 	{
 		[CompilerGenerated]

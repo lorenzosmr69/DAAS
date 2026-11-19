@@ -86,6 +86,8 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/PriceRecorder.cs`, `src/MainForm.Scan.cs`, `src/ScanSource.cs`, `src/TradeLocker.Scan.cs`, `src/BinanceFix.Scan.cs`, `src/FIX_API_Library/FIXConnect.Scan.cs` | `daas scan`: symbol discovery, scan-only price subscriptions, recorder |
 | `src/SymbolAutoMap.cs`, `src/StrategyAutoMap.cs`, `src/**/*Strategy.AutoMap.cs`, `src/GForm*.AutoMap.cs` | Automatic symbol mapping (matcher, shared per-strategy helper, strategy and window hooks) |
 | `src/MainForm.Setup.cs` | Create strategies / add and remove instruments / session symbols for the command line |
+| `src/DAAS.Strategies.OneLeg/MarketCandles.cs`, `src/DAAS.Strategies.OneLeg/OneLegStrategy.Market.cs`, `src/GForm19.Market.cs` | OneLeg candles, ATR, trend, entry filters, trade / connection logs, the *Candles & trend* box |
+| `src/MainForm.News.cs`, `src/NewsMatch.cs` | News list loading, automatic calendar refresh, which instruments a currency's news affects |
 | `skills/daas-lab/` | Claude Code skill for the improvement loop |
 | `skills/daas-setup/` | Claude Code skill for building strategy setups |
 | `lib/` | Third-party assemblies the app compiles against |
@@ -130,6 +132,65 @@ OneLeg can close part of every order. Settings (OneLeg window → Settings tab �
 - Each partial is its own record in `closed_orders.csv`.
 - Test: `dotnet run --project tests\oneleg-partials -c Release` after `.\build.ps1` (fake broker,
   expects `ALL PASSED`).
+
+## OneLeg candles, trend filter, entry filters and logs
+
+Each OneLeg instrument builds candles from the **fast feed's mid price**, `CandleTimeframeSec` long
+(default 60 s, about how long a trade is held). They are built also while the strategy is stopped (with
+the fast feed connected), so a strategy that starts has them. Settings: OneLeg window → Settings tab →
+*Candles & trend*; `daas settings` / `daas set`; Telegram section *Candles & trend*.
+
+- **DiffToOpen from the candle size** — `CandleDiffFactor` (0 = off, the default): the difference needed
+  to open is at least `CandleDiffFactor` × ATR(`CandleAtrPeriod`, default 14), the average candle size,
+  in the instrument's units (points or %). The instrument's `DiffToOpen` stays the minimum. A signal
+  smaller than a normal candle is noise for a trade that stays open a minute or two.
+- **Trend filter** — `TrendFilter` (off by default). On every closed candle: BULLISH when the close is at
+  least `TrendStrengthAtr` ATRs (0.5) above the moving average (`TrendMaType` EMA/SMA, `TrendMaPeriod`
+  50 candles) and the swing structure is rising (higher swing highs and lows, a swing confirmed by
+  `TrendSwingBars` (3) candles on each side, or a close above the last swing high); BEARISH mirrored;
+  NEUTRAL otherwise. BULLISH = buy only, BEARISH = sell only, NEUTRAL = both, combined with each
+  instrument's *Allowed direction* (both must allow a side). A trend holds while the close stays half
+  that distance beyond the MA. No restriction until there are enough candles (logged). Strength is the
+  ATR-normalised distance from the MA: the feeds carry no real buy/sell volume.
+- **Trading hours** (`TimeToStartTrade` / `TimeToStopTrade`, PC clock): start = stop (e.g. both 00:00)
+  = no limit; 00:00 now works as a bound (00:00–08:00 or 22:00–00:00 used to switch the filter off).
+  Only new entries are limited.
+- **News filter**: the saved news options and list are loaded at start (they were not: after a restart
+  the filter had no events and a 10 s window). While a strategy uses the filter, the Forex Factory
+  calendar is downloaded every 6 h with the dialog's saved filters, keeping events switched off in the
+  dialog. Events without a time (All Day, Tentative) are skipped instead of aborting the load. A
+  currency's news also matches its indices, metals and oil (USD: US30, NAS100, US500, UsaInd, GOLD,
+  XAUUSD, WTI...; EUR: DE40, GER40, EU50...; GBP: UK100; JPY: JP225; AUD: AUS200; list in
+  `src/NewsMatch.cs`), on the instrument name and the broker symbol. *Trade on news* (NewsAction 0, the
+  window's default choice) means entries **only** inside news windows.
+- `DiffLimit` now also applies with *Reverse trading*.
+- `daas show NAME` and the Telegram strategy card list, per instrument, the candles, the average candle,
+  the trend, the DiffToOpen in force, and the trading-hours and news state.
+
+Strategy log lines added (the existing signal / opened / closed lines keep their format for
+`daas analyze`):
+
+```
+Order #501[US30] P/L at open: -3.0 points = -0.30 USD (spread 2.0, slippage 1); at the fast feed's price +37.0 points = +3.70 USD. Balance 10000.00, equity 9998.50.
+Order #501[US30] result: +18.0 points = +1.80 USD, commission -0.07, open for 1 min 15 s. Strategy P/L 17.30.
+Connection: fast feed FEED (prices) DISCONNECTED (was connected for 2 h 14 min): no fast prices: no new entries. 1 open order.
+Connection: fast feed FEED (prices) CONNECTED again after 12.3 s DISCONNECTED. 1 open order.
+Connection: trade account Broker (orders) BROKEN (was connected for 5 h 02 min): orders can be neither opened nor closed. 1 open order.
+Prices: no price for US30 from the fast feed FEED for 30 s although it is connected. No new entries on it until they come back (signals need fast prices).
+Sell signal 50.0 points on US30 not opened: trend BULLISH, buy only.
+Buy signal 42.0 points on US30 not opened: news 'Non-Farm Employment Change' (USD) at 06.11 13:30, window 13:27:00-13:33:00.
+Trend US30: NEUTRAL -> BULLISH, buy only. Close 44210.50, EMA50 44150.20 (+1.30 ATR, trend needs 0.5), ATR14 4630 points, ...
+DiffToOpen US30: 4630.0 points = 1 x average candle 4630.0 (ATR14 of 60 s candles); configured 3000.0.
+```
+
+"P/L at open" is the order valued at the trade account's price of that moment (spread and slippage
+already paid); "at the fast feed's price" is what it makes if the slow price moves to the fast feed's
+price now (the edge left after slippage). The money part is missing when DAAS cannot value the symbol.
+At start the log also lists the connections, the trading hours, the news events loaded (next event per
+instrument) and the candles / trend / DiffToOpen per instrument.
+
+Test: `dotnet run --project tests\oneleg-market -c Release` after `.\build.ps1` (fake sessions, no
+registry use except a temporary `Software\DAAS_market_test` key it deletes; expects `ALL PASSED`).
 
 ## Automatic symbol mapping
 

@@ -298,6 +298,17 @@ public sealed partial class MainForm
 				}
 			}
 			o["items"] = items;
+			if (s is DAAS.Strategies.OneLeg.OneLegStrategy oneLeg)
+			{
+				// Entry filters right now: trading hours, news, trend, DiffToOpen from the candles.
+				try
+				{
+					o["market"] = new JArray(oneLeg.MarketStatusLines());
+				}
+				catch
+				{
+				}
+			}
 		}
 		return o;
 	}

@@ -71,6 +71,7 @@ public sealed partial class MainForm
 		new string[] { "entry", "🎯 Entry", "diff open entry direction calcmethod usedprice level reverse" },
 		new string[] { "exit", "🚪 Exit", "stoploss takeprofit profit trail close exit tolerance" },
 		new string[] { "partial", "✂️ Partial closes", "" },
+		new string[] { "market", "🕯 Candles & trend", "" },
 		new string[] { "spread", "📐 Spread & offsets", "spread offset slippage comission commission bid ask" },
 		new string[] { "risk", "🛡 Risk", "equity maxerrors maxdelay loss lose hardsl disabletrading consecutive mintimesl sldelay" },
 		new string[] { "time", "⏰ Timing", "time pause lifetime delay" },
@@ -126,7 +127,15 @@ public sealed partial class MainForm
 		{ "PartialOnlyInProfit", "Partial only in profit" },
 		{ "PartialMinProfit", "Partial min profit (points)" },
 		{ "PartialBreakEven", "Break-even after 1st partial" },
-		{ "PartialBEOffset", "Break-even offset (points)" }
+		{ "PartialBEOffset", "Break-even offset (points)" },
+		{ "CandleTimeframeSec", "Candle length (s)" },
+		{ "CandleAtrPeriod", "Average candle: ATR period" },
+		{ "CandleDiffFactor", "DiffToOpen at least x avg candles (0 = off)" },
+		{ "TrendFilter", "Trend filter (up: buy only, down: sell only)" },
+		{ "TrendMaType", "Trend moving average type" },
+		{ "TrendMaPeriod", "Trend moving average (candles)" },
+		{ "TrendSwingBars", "Swing high/low: candles each side" },
+		{ "TrendStrengthAtr", "Trend strength (ATR from the MA)" }
 	};
 
 	// Quick-pick values for string settings whose valid values are known from the app's dialogs.
@@ -140,14 +149,21 @@ public sealed partial class MainForm
 		{
 			return new string[] { "Points", "Percent" };
 		}
+		if (name.Equals("TrendMaType", StringComparison.OrdinalIgnoreCase))
+		{
+			return new string[] { "EMA", "SMA" };
+		}
 		return null;
 	}
 
-	// Strategy settings DAAS persists but that an older registry may not hold yet (OneLeg partial closes).
+	// Strategy settings DAAS persists but that an older registry may not hold yet (OneLeg partial
+	// closes, candles & trend).
 	private static readonly string[] TgAlwaysPersisted = new string[]
 	{
 		"PartialCount", "PartialPercent", "PartialDelaySec", "PartialIntervalSec",
-		"PartialOnlyInProfit", "PartialMinProfit", "PartialBreakEven", "PartialBEOffset"
+		"PartialOnlyInProfit", "PartialMinProfit", "PartialBreakEven", "PartialBEOffset",
+		"CandleTimeframeSec", "CandleAtrPeriod", "CandleDiffFactor", "TrendFilter",
+		"TrendMaType", "TrendMaPeriod", "TrendSwingBars", "TrendStrengthAtr"
 	};
 
 	private readonly Dictionary<Type, List<TgSetting>> tgSettingsCache = new Dictionary<Type, List<TgSetting>>();
@@ -306,6 +322,10 @@ public sealed partial class MainForm
 		if (n.StartsWith("partial"))
 		{
 			return "partial";
+		}
+		if (n.StartsWith("candle") || n.StartsWith("trend"))
+		{
+			return "market";
 		}
 		for (int i = 1; i < TgSections.Length; i++)
 		{
@@ -503,7 +523,7 @@ public sealed partial class MainForm
 		}
 		if (t == typeof(TimeSpan))
 		{
-			return "time like 08:30, 00:00 = off";
+			return "time like 08:30 on the PC clock; start = stop (e.g. both 00:00) = no limit";
 		}
 		if (t == typeof(bool))
 		{

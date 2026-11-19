@@ -656,6 +656,8 @@ def cmd_show(args):
         pairs.append(("Equity %", s["equity_pct"]))
     if s.get("items"):
         pairs.append(("Instruments", ", ".join("%d=%s" % (i + 1, n) for i, n in enumerate(s["items"]))))
+    for i, line in enumerate(s.get("market") or []):
+        pairs.append(("Entry filters" if i == 0 else "", line))
     out(args, s, kv(pairs))
 
 

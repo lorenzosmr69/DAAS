@@ -381,6 +381,22 @@ public sealed partial class MainForm
 			sb.AppendLine("Equity: " + Esc(equity));
 		}
 		sb.AppendLine("Errors: " + s.errorCounter);
+		if (s is DAAS.Strategies.OneLeg.OneLegStrategy oneLeg)
+		{
+			try
+			{
+				List<string> market = oneLeg.MarketStatusLines();
+				sb.AppendLine();
+				sb.AppendLine("🎯 <b>Entry filters</b>");
+				foreach (string line in market)
+				{
+					sb.AppendLine(Esc(line));
+				}
+			}
+			catch
+			{
+			}
+		}
 		sb.AppendLine();
 		sb.Append("<i>Updated " + DateTime.Now.ToString("HH:mm:ss") + "</i>");
 		JArray rows = new JArray(

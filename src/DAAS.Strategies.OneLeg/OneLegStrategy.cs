@@ -1124,6 +1124,13 @@ public partial class OneLegStrategy : GInterface3
 			orderLastCheckTime = DateTime.Now;
 		}
 		CheckEquity();
+		try
+		{
+			MarketTimer();
+		}
+		catch
+		{
+		}
 	}
 
 	public void editParameters(List<object> _arbStrategies, List<FXSession> SessionsList, string p_Permissions, GClass57 pGlobalTranslater)
@@ -1221,6 +1228,7 @@ public partial class OneLegStrategy : GInterface3
 			LevelStart = int.Parse(registryKey.GetValue(Class439.smethod_0(-435317305), Class439.smethod_0(-435408758)).ToString());
 			LevelFinish = int.Parse(registryKey.GetValue(Class439.smethod_0(-435317292), Class439.smethod_0(-435416490)).ToString());
 			PartialLoad(registryKey);
+			MarketLoad(registryKey);
 			method_7(Key);
 			method_9(Key);
 			CreateMappingList();
@@ -1292,6 +1300,7 @@ public partial class OneLegStrategy : GInterface3
 			registryKey.SetValue(Class439.smethod_0(-435365858), randomTimeCorrectionFrom);
 			registryKey.SetValue(Class439.smethod_0(-435364871), randomTimeCorrectionTo);
 			PartialSave(registryKey);
+			MarketSave(registryKey);
 			method_6(Key);
 			method_8(Key);
 			SaveClosedOrders(auto: true);
@@ -1370,6 +1379,7 @@ public partial class OneLegStrategy : GInterface3
 					orderLastSentTime = DateTime.Now;
 					lstOpenedOrders.Remove(fXOrder2);
 					NewOrder = true;
+					MarketLogClose(fXOrder2, MarketInstrumentFor(fXOrder2.Symbol), (@class.fxorder_0.Profit != 0.0) ? @class.fxorder_0.Comission : fXOrder2.Comission);
 					return true;
 				}
 				if (tInstrument != null)
@@ -1456,6 +1466,7 @@ public partial class OneLegStrategy : GInterface3
 							fXOrder2.smethod_6(SlowSession, tInstrument.Comission);
 							PnL += fXOrder2.Profit;
 						}
+						MarketLogClose(fXOrder2, tInstrument, (@class.fxorder_0.Profit != 0.0) ? @class.fxorder_0.Comission : fXOrder2.Comission);
 						return true;
 					}
 					if ((@class.fxorder_0.Status == ordStatus.FILLED || (@class.fxorder_0.Status == ordStatus.CANCELED && @class.fxorder_0.FilledQty > 0.0)) && fXOrder2 == null)
@@ -1485,6 +1496,7 @@ public partial class OneLegStrategy : GInterface3
 						orderLastSentTime = DateTime.Now;
 						@class.fxorder_0.ClientOrderId = string.Empty;
 						WriteLog(@class.fxorder_0.ToString() + Class439.smethod_0(-435317463) + @class.fxorder_0.ExecutionTimeOpen + Class439.smethod_0(-435364762) + slippageOpen + Class439.smethod_0(-435364789));
+						MarketLogOpen(@class.fxorder_0, tInstrument);
 						if (randomTimeCorrectionTo > 0)
 						{
 							@class.fxorder_0.int_10 = new Random(Guid.NewGuid().GetHashCode()).Next(randomTimeCorrectionFrom, randomTimeCorrectionTo);
@@ -1764,11 +1776,13 @@ public partial class OneLegStrategy : GInterface3
 							if (fXOrder.Profit != 0.0)
 							{
 								PnL += fXOrder.Profit + fXOrder.Comission;
+								MarketLogClose(fXOrder, tinstrument_0, fXOrder.Comission);
 								break;
 							}
 							fXOrder.smethod_5(SlowSession, 1.0);
 							fXOrder.smethod_6(SlowSession, tinstrument_0.Comission);
 							PnL += fXOrder.Profit;
+							MarketLogClose(fXOrder, tinstrument_0, fXOrder.Comission);
 						}
 						else
 						{
@@ -2044,6 +2058,7 @@ public partial class OneLegStrategy : GInterface3
 					lstInstruments[i].MaxSellDiff = lstInstruments[i].CurrSellDiff;
 				}
 			}
+			MarketFastQuote(lstInstruments[i], Symbol.double_4, Symbol.double_5);
 			PartialFastDue(lstInstruments[i]);
 			if (copyFrom)
 			{
@@ -2125,35 +2140,47 @@ public partial class OneLegStrategy : GInterface3
 			empty2 = Instrument.Comment;
 			double lots = Instrument.Lots;
 			num2++;
-			if (TimeToStartTrade != TimeSpan.Zero && TimeToStopTrade != TimeSpan.Zero)
-			{
-				TimeSpan timeSpan = new TimeSpan(0, DateTime.Now.Hour, DateTime.Now.Minute, DateTime.Now.Second);
-				if ((TimeToStopTrade < TimeToStartTrade && timeSpan > TimeToStopTrade && timeSpan < TimeToStartTrade) || (TimeToStopTrade >= TimeToStartTrade && (timeSpan > TimeToStopTrade || timeSpan < TimeToStartTrade)))
-				{
-					return;
-				}
-			}
-			if ((DateTime.Now - orderLastSentTime).TotalSeconds < (double)SlowSession.AllowedTradeInterval || (UseNewsFilter && ((NewsAction == 0 && !(Application.OpenForms[Class439.smethod_0(-435360140)] as global::MainForm).method_32(Instrument.Name)) || (NewsAction == 1 && (Application.OpenForms[Class439.smethod_0(-435360140)] as global::MainForm).method_32(Instrument.Name)))))
+			if ((DateTime.Now - orderLastSentTime).TotalSeconds < (double)SlowSession.AllowedTradeInterval)
 			{
 				return;
+			}
+			// Trading hours and news filter: decided here, applied once there is a signal (so that a
+			// blocked signal can be logged). As before, a blocked master does not trigger its copiers.
+			string entryBlock = EntryTimeBlock();
+			string entryKind = "hours";
+			if (entryBlock == null)
+			{
+				entryBlock = EntryNewsBlock(Instrument);
+				entryKind = "news";
 			}
 			num2++;
 			bool flag = false;
 			double num4 = 0.0;
 			double num5 = 0.0;
 			num2++;
+			// Market filters: DiffToOpen raised to the average candle size, sides allowed by the trend
+			// (both have to allow a side: the instrument's direction and the trend).
+			MarketCandles.Snapshot market = MarketCandlesUsed ? Instrument.Market.Candles.Get() : null;
+			num3 = MarketDiffToOpen(Instrument, market, out double diffFloor);
+			MarketTrendSides(market, out bool trendBuy, out bool trendSell);
+			bool manualBuy = Instrument.allowedDirection == AllowedOpenDirection.BuyOnly || Instrument.allowedDirection == AllowedOpenDirection.Both;
+			bool manualSell = Instrument.allowedDirection == AllowedOpenDirection.SellOnly || Instrument.allowedDirection == AllowedOpenDirection.Both;
+			bool allowBuy = manualBuy && trendBuy;
+			bool allowSell = manualSell && trendSell;
+			string buyText = Class439.smethod_0(-435419836);
+			string sellText = Class439.smethod_0(-435419822);
 			if (masterInstrument == null)
 			{
-				if ((currBuyDiff > num3 && !ReverseTrading && (Instrument.allowedDirection == AllowedOpenDirection.BuyOnly || Instrument.allowedDirection == AllowedOpenDirection.Both)) || (ReverseTrading && currSellDiff > num3))
+				if ((currBuyDiff > num3 && !ReverseTrading && allowBuy) || (ReverseTrading && currSellDiff > num3))
 				{
-					text = Class439.smethod_0(-435419836);
+					text = buyText;
 					flag = true;
 					num4 = currBuyDiff;
 					num5 = Instrument.CurrAsk;
 				}
-				if ((currSellDiff > num3 && !ReverseTrading && (Instrument.allowedDirection == AllowedOpenDirection.SellOnly || Instrument.allowedDirection == AllowedOpenDirection.Both)) || (ReverseTrading && currBuyDiff > num3))
+				if ((currSellDiff > num3 && !ReverseTrading && allowSell) || (ReverseTrading && currBuyDiff > num3))
 				{
-					text = Class439.smethod_0(-435419822);
+					text = sellText;
 					flag = true;
 					num4 = currSellDiff;
 					num5 = Instrument.CurrBid;
@@ -2164,35 +2191,67 @@ public partial class OneLegStrategy : GInterface3
 				text = masterDirection;
 				flag = true;
 				num4 = masterDiff;
-				num5 = ((text == Class439.smethod_0(-435419836)) ? Instrument.CurrAsk : Instrument.CurrBid);
+				num5 = ((text == buyText) ? Instrument.CurrAsk : Instrument.CurrBid);
 			}
 			num2++;
+			// DiffLimit applies to the difference itself, also with ReverseTrading (it used to be
+			// compared after the sign flip, so it never applied in reverse mode).
+			double rawDiff = num4;
 			if (ReverseTrading)
 			{
 				num4 = 0.0 - num4;
 			}
-			if ((Math.Abs(Instrument.DiffLimit) > 0 && num4 >= (double)Instrument.DiffLimit) || (text == Class439.smethod_0(-435419836) && Instrument.allowedDirection == AllowedOpenDirection.SellOnly) || (text == Class439.smethod_0(-435419822) && Instrument.allowedDirection == AllowedOpenDirection.BuyOnly))
+			if (Math.Abs(Instrument.DiffLimit) > 0 && rawDiff >= (double)Instrument.DiffLimit)
 			{
 				return;
 			}
 			num2++;
-			if (!flag)
+			if (!flag || (text == buyText && !allowBuy) || (text == sellText && !allowSell))
+			{
+				if (TrendFilter && enabled && !(trendBuy && trendSell))
+				{
+					// Would the instrument's own direction have opened? Then the trend filter stopped it.
+					string wouldSide = null;
+					double wouldDiff = 0.0;
+					if (masterInstrument == null)
+					{
+						if ((currBuyDiff > num3 && !ReverseTrading && manualBuy) || (ReverseTrading && currSellDiff > num3))
+						{
+							wouldSide = buyText;
+							wouldDiff = ReverseTrading ? currSellDiff : currBuyDiff;
+						}
+						if ((currSellDiff > num3 && !ReverseTrading && manualSell) || (ReverseTrading && currBuyDiff > num3))
+						{
+							wouldSide = sellText;
+							wouldDiff = ReverseTrading ? currBuyDiff : currSellDiff;
+						}
+					}
+					else
+					{
+						wouldSide = masterDirection;
+						wouldDiff = masterDiff;
+					}
+					bool manualOk = (wouldSide == buyText && manualBuy) || (wouldSide == sellText && manualSell);
+					bool trendStops = (wouldSide == buyText && !trendBuy) || (wouldSide == sellText && !trendSell);
+					bool limitOk = !(Math.Abs(Instrument.DiffLimit) > 0 && wouldDiff >= (double)Instrument.DiffLimit);
+					if (manualOk && trendStops && limitOk && entryBlock == null && OpenOrdersFor(empty2, empty) == 0)
+					{
+						MarketSkip(Instrument, wouldSide, wouldDiff, "trend", "trend " + TrendName(market.Trend) + ", " + TrendSides(market.Trend));
+					}
+				}
+				return;
+			}
+			int num6 = OpenOrdersFor(empty2, empty);
+			if (num6 < 0)
 			{
 				return;
 			}
-			int num6 = 0;
-			try
+			if (entryBlock != null)
 			{
-				for (int j = 0; j < lstOpenedOrders.Count; j++)
+				if (enabled && num6 == 0)
 				{
-					if (GClass86.smethod_2(lstOpenedOrders[j].Comment, empty2) && lstOpenedOrders[j].Symbol == empty)
-					{
-						num6++;
-					}
+					MarketSkip(Instrument, text, rawDiff, entryKind, entryBlock);
 				}
-			}
-			catch
-			{
 				return;
 			}
 			if (num6 == 0)
@@ -2219,7 +2278,8 @@ public partial class OneLegStrategy : GInterface3
 			}
 			num2++;
 			string text2 = ((Instrument.DiffUnits == Class439.smethod_0(-435348897)) ? Class439.smethod_0(-435367051) : Class439.smethod_0(-435411092));
-			string text3 = Class439.smethod_0(-435317476) + TickCounterFast + Class439.smethod_0(-435325647) + text + Class439.smethod_0(-435370020) + num4.ToString(text2) + Class439.smethod_0(-435406984) + Instrument.DiffToOpen.ToString(text2) + Class439.smethod_0(-435323482) + Instrument.DiffUnits.ToLower() + Class439.smethod_0(-435374090) + Instrument.Name + Class439.smethod_0(-435373624) + Instrument.Comment + Class439.smethod_0(-435317638) + Instrument.CurrSpreadFast.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435412735) + currSpreadSlow.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435370134) + Bid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currBid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435370115) + Ask.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currAsk.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435370172) + slowBidOffset.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435412735) + slowAskOffset.ToString(Class439.smethod_0(-435367051));
+			string text3 = Class439.smethod_0(-435317476) + TickCounterFast + Class439.smethod_0(-435325647) + text + Class439.smethod_0(-435370020) + num4.ToString(text2) + Class439.smethod_0(-435406984) + num3.ToString(text2) + Class439.smethod_0(-435323482) + Instrument.DiffUnits.ToLower() + Class439.smethod_0(-435374090) + Instrument.Name + Class439.smethod_0(-435373624) + Instrument.Comment + Class439.smethod_0(-435317638) + Instrument.CurrSpreadFast.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435412735) + currSpreadSlow.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435370134) + Bid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currBid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435370115) + Ask.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currAsk.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435370172) + slowBidOffset.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435412735) + slowAskOffset.ToString(Class439.smethod_0(-435367051));
+			text3 += MarketSignalNote(Instrument, market, diffFloor);
 			if (masterInstrument != null)
 			{
 				text3 = Class439.smethod_0(-435317695) + num4.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435317714) + Instrument.Name + Class439.smethod_0(-435373624) + Instrument.Comment + Class439.smethod_0(-435317638) + Instrument.CurrSpreadFast.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435412735) + currSpreadSlow.ToString(Class439.smethod_0(-435367051)) + Class439.smethod_0(-435370134) + Bid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currBid.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435370115) + Ask.ToString(Class439.smethod_0(-435410649)) + Class439.smethod_0(-435412735) + currAsk.ToString(Class439.smethod_0(-435410649));
@@ -2322,6 +2382,7 @@ public partial class OneLegStrategy : GInterface3
 				lstOpenedOrders.Add(fXOrder);
 				WriteLog(text3);
 				WriteLog(fXOrder.ToString() + Class439.smethod_0(-435325599));
+				MarketLogOpen(fXOrder, Instrument);
 				method_4(fXOrder, Instrument);
 				return;
 			}
@@ -2439,6 +2500,7 @@ public partial class OneLegStrategy : GInterface3
 					@class.fxorder_0.smethod_5(SlowSession, 1.0);
 					PnL += @class.fxorder_0.Profit;
 				}
+				MarketLogClose(@class.fxorder_0, MarketInstrumentFor(@class.fxorder_0.Symbol), @class.fxorder_0.Comission);
 				return true;
 			}
 			if (@class.fxorder_0.Comment != string.Empty)
@@ -2560,6 +2622,7 @@ public partial class OneLegStrategy : GInterface3
 		}
 		useSlash = SlowSession != null && SlowSession.QuotesSession != null && (SlowSession.QuotesSession as GInterface0).SymbolsList.Exists(Class651.class651_0.method_1);
 		RefreshAutoMapping();
+		MarketStart();
 		if (FastSession.quoteConnectionType == SessionType.MT5)
 		{
 			Task.Run((Action)method_12);
