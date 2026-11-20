@@ -31,7 +31,8 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [x] Final full build (`build.ps1`: 0 errors) + both tests
 - [x] Committed on branch `oneleg-market-filters` and pushed (parts 1–3)
 - [x] Part 3: review fixes (`d70c952`), 5 test programs ALL PASSED under Mono
-- [ ] Release: `main` fast-forwarded to this branch, CI release run (result in "Release" below)
+- [x] `main` fast-forwarded to this branch; CI builds and passes all five test programs on Windows (run #5)
+- [ ] Publish: blocked on the missing `RELEASES_TOKEN` secret (see "Release")
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
 
@@ -44,7 +45,12 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
     paths for options). Nothing was published. Fixed in the workflow (backslash paths).
   - Note: runs #2 and #3 (v1.1.30 / v1.1.31) also published nothing, failing at "Build and publish" with
     `secret RELEASES_TOKEN is not set`; the installed v1.1.31 was released with `release.ps1` from the PC.
-  - Run #5: result below.
+  - Run #5 (`cb43ef6`, v1.1.36): `build.ps1` OK and all five test programs ALL PASSED on windows-latest (lot-step
+    included). Stopped at "Build and publish": `secret RELEASES_TOKEN is not set`. **Nothing published yet.**
+  - To publish (user): add the repository secret `RELEASES_TOKEN` (fine-grained PAT, Contents: Read and write on
+    `faustodimarco/DAAS-releases`), then *Re-run jobs* on run #5 (releases v1.1.36 from `cb43ef6`) or *Run
+    workflow* on `main`; or from the PC: `git pull`, then `.\release.ps1 -NotesFile notes.md` after bumping or
+    passing `-Version 1.1.36`.
 - What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
   the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
   DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
