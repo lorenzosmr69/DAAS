@@ -32,7 +32,8 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [x] Committed on branch `oneleg-market-filters` and pushed (parts 1–3)
 - [x] Part 3: review fixes (`d70c952`), 5 test programs ALL PASSED under Mono
 - [x] `main` fast-forwarded to this branch; CI builds and passes all five test programs on Windows (run #5)
-- [ ] Publish: blocked on the missing `RELEASES_TOKEN` secret (see "Release")
+- [x] Published: **v1.1.37** on 2026-11-20 from the PC with `release.ps1` (see "Release"); CI publishing still
+      needs the `RELEASES_TOKEN` secret
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
 
@@ -51,6 +52,16 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
     `faustodimarco/DAAS-releases`), then *Re-run jobs* on run #5 (releases v1.1.36 from `cb43ef6`) or *Run
     workflow* on `main`; or from the PC: `git pull`, then `.\release.ps1 -NotesFile notes.md` after bumping or
     passing `-Version 1.1.36`.
+- **2026-11-20: v1.1.37 published** from this PC (`main` = `5eccde9`, commit count 37, so the number follows the
+  workflow's scheme and the next CI release would be 1.1.38+): `.\release.ps1 -Version 1.1.37 -NotesFile
+  out/release-notes-1.1.37.md`. Before it: clean `build.ps1` and all five test programs ALL PASSED locally
+  (oneleg-market, oneleg-partials, binance-fix, dxtrade, tradelocker-lotstep). Release
+  https://github.com/faustodimarco/DAAS-releases/releases/tag/v1.1.37, asset `DAAS-update.zip` 41,711,810 B
+  (`DAAS.exe` + `mt5api.dll` + `MT4ServerAPI.dll`), sha256
+  `f079dcd3ec9ed0982ec41dfffe09b94ba1c1e4fca9c8018f70661a1e672b97d1` = the notes' last line = the downloaded
+  asset. Local tag `v1.1.37` (not pushed, like v1.1.24-31). Running DAAS copies offer it at their next check.
+  Not done: a live run on a demo (DAAS was not running here) — see "How to verify live"; the first MT5 login
+  with the new DLL shows whether mtapi's licence service accepts the default key.
 - What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
   the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
   DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
