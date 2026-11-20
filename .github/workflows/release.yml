@@ -73,7 +73,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "tests/$t failed" }
           }
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo "/out:$tmp/lotstep.exe" tests/tradelocker-lotstep/Program.cs src/TradeLockerLots.cs
+          # Backslashes: csc reads "/..." inside a forward-slash path as an option.
+          & $csc /nologo "/out:$tmp\lotstep.exe" 'tests\tradelocker-lotstep\Program.cs' 'src\TradeLockerLots.cs'
           if ($LASTEXITCODE -ne 0) { throw 'tests/tradelocker-lotstep did not build' }
           & "$tmp/lotstep.exe"
           if ($LASTEXITCODE -ne 0) { throw 'tests/tradelocker-lotstep failed' }

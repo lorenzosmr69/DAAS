@@ -39,7 +39,12 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 
 - 2026-11-19: `main` fast-forwarded from `7fe0866` to this branch at the user's request; the push starts the
   release workflow (build, the five test programs, then `release.ps1` to `faustodimarco/DAAS-releases`).
-  Outcome: pending (updated after the run).
+  - Run #4 (`d832f08`, would have been v1.1.35): `build.ps1` OK on windows-latest; oneleg-market, oneleg-partials,
+    binance-fix and dxtrade ALL PASSED on Windows; the lot-step test did not compile (csc took the forward-slash
+    paths for options). Nothing was published. Fixed in the workflow (backslash paths).
+  - Note: runs #2 and #3 (v1.1.30 / v1.1.31) also published nothing, failing at "Build and publish" with
+    `secret RELEASES_TOKEN is not set`; the installed v1.1.31 was released with `release.ps1` from the PC.
+  - Run #5: result below.
 - What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
   the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
   DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
