@@ -130,6 +130,7 @@ public sealed partial class MainForm
 		{ "PartialBEOffset", "Break-even offset (points)" },
 		{ "CandleTimeframeSec", "Candle length (s)" },
 		{ "CandleAtrPeriod", "Average candle: ATR period" },
+		{ "CandleFilters", "Use candles & trend (ATR / moving average)" },
 		{ "CandleDiffFactor", "DiffToOpen at least x avg candles (0 = off)" },
 		{ "TrendFilter", "Trend filter (up: buy only, down: sell only)" },
 		{ "TrendMaType", "Trend moving average type" },
@@ -162,7 +163,7 @@ public sealed partial class MainForm
 	{
 		"PartialCount", "PartialPercent", "PartialDelaySec", "PartialIntervalSec",
 		"PartialOnlyInProfit", "PartialMinProfit", "PartialBreakEven", "PartialBEOffset",
-		"CandleTimeframeSec", "CandleAtrPeriod", "CandleDiffFactor", "TrendFilter",
+		"CandleFilters", "CandleTimeframeSec", "CandleAtrPeriod", "CandleDiffFactor", "TrendFilter",
 		"TrendMaType", "TrendMaPeriod", "TrendSwingBars", "TrendStrengthAtr"
 	};
 

@@ -80,6 +80,7 @@ static class P
 		s.FastSession = fast; s.SlowSession = slow; s.FastSessionName = "FEED"; s.SlowSessionName = "Broker";
 		s.arbStrategies = new List<object>();
 		s.AutoMapping = false;
+		s.CandleFilters = true; // the box switched on: the tests below switch the features themselves
 		var ins = new TInstrument { Name = "EURUSD", Digits = 5, Comment = "c1", DiffToOpen = 30 };
 		s.lstInstruments.Add(ins);
 		r.S = s; r.Ins = ins;
@@ -482,23 +483,31 @@ static class P
 		Console.WriteLine("12) settings: defaults, limits, registry round trip, clone");
 		{
 			var s0 = new OneLegStrategy(new List<PendingAlert>());
-			Check(s0.CandleTimeframeSec == 60 && s0.CandleAtrPeriod == 14 && s0.CandleDiffFactor == 0 && !s0.TrendFilter && s0.TrendMaType == "EMA" && s0.TrendMaPeriod == 50 && s0.TrendSwingBars == 3 && s0.TrendStrengthAtr == 0.5, "defaults 60 s / ATR14 / factor 0 (off) / trend off / EMA50 / 3 bars / 0.5 ATR");
+			Check(s0.CandleTimeframeSec == 60 && s0.CandleAtrPeriod == 14 && s0.CandleDiffFactor == 0 && !s0.TrendFilter && s0.TrendMaType == "EMA" && s0.TrendMaPeriod == 50 && s0.TrendSwingBars == 3 && s0.TrendStrengthAtr == 0.5 && !s0.CandleFilters, "defaults box off / 60 s / ATR14 / factor 0 (off) / trend off / EMA50 / 3 bars / 0.5 ATR");
 			s0.CandleTimeframeSec = 1; s0.TrendMaType = "wma"; s0.TrendMaPeriod = 9999; s0.CandleDiffFactor = -1;
 			Check(s0.CandleTimeframeSec == 5 && s0.TrendMaType == "EMA" && s0.TrendMaPeriod == 500 && s0.CandleDiffFactor == 0, "limits: timeframe >= 5 s, MA type EMA/SMA, MA <= 500, factor >= 0");
 			var s = new OneLegStrategy(new List<PendingAlert>()) { label = "market_test" };
-			s.CandleTimeframeSec = 120; s.CandleAtrPeriod = 10; s.CandleDiffFactor = 1.25; s.TrendFilter = true; s.TrendMaType = "SMA"; s.TrendMaPeriod = 30; s.TrendSwingBars = 2; s.TrendStrengthAtr = 0.75;
+			s.CandleFilters = true; s.CandleTimeframeSec = 120; s.CandleAtrPeriod = 10; s.CandleDiffFactor = 1.25; s.TrendFilter = true; s.TrendMaType = "SMA"; s.TrendMaPeriod = 30; s.TrendSwingBars = 2; s.TrendStrengthAtr = 0.75;
 			string key = "Software\\DAAS_market_test\\Strategy0";
 			s.saveToRegistry(key);
 			var s2 = new OneLegStrategy(new List<PendingAlert>());
 			s2.loadFromRegistry(key);
-			Check(s2.CandleTimeframeSec == 120 && s2.CandleAtrPeriod == 10 && s2.CandleDiffFactor == 1.25 && s2.TrendFilter && s2.TrendMaType == "SMA" && s2.TrendMaPeriod == 30 && s2.TrendSwingBars == 2 && s2.TrendStrengthAtr == 0.75, "saved and loaded");
+			Check(s2.CandleFilters && s2.CandleTimeframeSec == 120 && s2.CandleAtrPeriod == 10 && s2.CandleDiffFactor == 1.25 && s2.TrendFilter && s2.TrendMaType == "SMA" && s2.TrendMaPeriod == 30 && s2.TrendSwingBars == 2 && s2.TrendStrengthAtr == 0.75, "saved and loaded");
 			var c = new OneLegStrategy(s2);
-			Check(c.CandleDiffFactor == 1.25 && c.TrendFilter && c.TrendMaType == "SMA", "clone copies the settings");
+			Check(c.CandleFilters && c.CandleDiffFactor == 1.25 && c.TrendFilter && c.TrendMaType == "SMA", "clone copies the settings");
 			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_market_test", false); } catch { }
 			var old = new OneLegStrategy(new List<PendingAlert>());
 			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\DAAS_market_test\\Old")) { k.SetValue("label", "old"); }
 			old.loadFromRegistry("Software\\DAAS_market_test\\Old");
-			Check(old.CandleDiffFactor == 0 && !old.TrendFilter && old.CandleTimeframeSec == 60, "an older configuration loads with both features off");
+			Check(old.CandleDiffFactor == 0 && !old.TrendFilter && old.CandleTimeframeSec == 60 && !old.CandleFilters, "an older configuration loads with both features off (box off)");
+			var oldTrend = new OneLegStrategy(new List<PendingAlert>());
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\DAAS_market_test\\OldTrend")) { k.SetValue("label", "oldtrend"); k.SetValue("TrendFilter", "True"); }
+			oldTrend.loadFromRegistry("Software\\DAAS_market_test\\OldTrend");
+			Check(oldTrend.TrendFilter && oldTrend.CandleFilters, "a configuration from before the checkbox that uses the trend filter loads with the box on");
+			var saidOff = new OneLegStrategy(new List<PendingAlert>());
+			using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\DAAS_market_test\\Off")) { k.SetValue("label", "off"); k.SetValue("TrendFilter", "True"); k.SetValue("CandleFilters", "False"); }
+			saidOff.loadFromRegistry("Software\\DAAS_market_test\\Off");
+			Check(saidOff.TrendFilter && !saidOff.CandleFilters, "box saved as off stays off (trend setting kept)");
 			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_market_test", false); } catch { }
 		}
 
@@ -536,11 +545,11 @@ static class P
 			Check(lines[0].Contains("Trading hours: 08:00-20:00 (outside: no new entries); news filter on (don't trade on news); trend filter on; DiffToOpen from candles 1 x ATR14"), "summary line");
 			Check(lines[1].StartsWith("EURUSD: 120 candles of 60 s, average candle ") && lines[1].Contains("trend BULLISH (buy only)") && lines[1].Contains("(configured 10.0)") && lines[1].Contains("news next 'CPI' (USD)"), "instrument line");
 			var sec = typeof(MainForm).GetMethod("Tg_SectionOf", BindingFlags.NonPublic | BindingFlags.Static);
-			Check(new[] { "CandleTimeframeSec", "CandleAtrPeriod", "CandleDiffFactor", "TrendFilter", "TrendMaType", "TrendMaPeriod", "TrendSwingBars", "TrendStrengthAtr" }.All(n => (string)sec.Invoke(null, new object[] { n }) == "market"), "all 8 settings in the Telegram section 'Candles & trend' (not Timing / Entry)");
+			Check(new[] { "CandleFilters", "CandleTimeframeSec", "CandleAtrPeriod", "CandleDiffFactor", "TrendFilter", "TrendMaType", "TrendMaPeriod", "TrendSwingBars", "TrendStrengthAtr" }.All(n => (string)sec.Invoke(null, new object[] { n }) == "market"), "all 9 settings in the Telegram section 'Candles & trend' (not Timing / Entry)");
 			var choices = (string[])typeof(MainForm).GetMethod("TgStringChoices", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { "TrendMaType" });
 			Check(choices != null && choices.SequenceEqual(new[] { "EMA", "SMA" }), "TrendMaType offers EMA / SMA");
 			var always = (string[])typeof(MainForm).GetField("TgAlwaysPersisted", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-			Check(always.Contains("CandleDiffFactor") && always.Contains("TrendStrengthAtr"), "listed by daas settings before the first save");
+			Check(always.Contains("CandleFilters") && always.Contains("CandleDiffFactor") && always.Contains("TrendStrengthAtr"), "listed by daas settings before the first save");
 		}
 
 		Console.WriteLine("15) safety fixes: news fails closed, no restart, one close per order, candles while the trade account is down, equity warning, load errors");
@@ -595,6 +604,27 @@ static class P
 			try { new OneLegStrategy(new List<PendingAlert>()).loadFromRegistry("Software\\DAAS_market_test\\Bad"); } catch (Exception) { threw = true; }
 			Check(threw, "a load error is passed on (MainForm then saves nothing), not swallowed");
 			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_market_test", false); } catch { }
+		}
+
+		Console.WriteLine("16) 'Use candles & trend' unticked: nothing built, nothing filtered, settings kept");
+		{
+			var r = Make();
+			r.S.CandleFilters = false; r.S.TrendFilter = true; r.S.CandleDiffFactor = 2.0;
+			var sym = new GClass47(1, "EURUSD", 1, 5) { double_4 = 1.10010, double_5 = 1.10012 };
+			r.S.FeedIdleQuote(r.S.FastSession, sym);
+			r.S.OnFastNewQuote(sym);
+			Check(r.Ins.Market.Candles.ClosedCandles().Length == 0 && r.Ins.Market.Candles.Get().Candles == 0, "no candles are built");
+			// A bearish market would stop buys and a 2 x ATR floor would raise DiffToOpen: with the box off neither applies.
+			Feed(r.Ins.Market.Candles, Trend(80, -1));
+			SetSlow(r, 1.10000, 1.10002);
+			r.SlowT.Calls.Clear();
+			Signal(r, 31, 0);
+			Check(r.SlowT.Calls.Count == 1 && r.SlowT.Calls[0].StartsWith("open BUY"), "a buy just over the configured DiffToOpen opens: " + string.Join(",", r.SlowT.Calls));
+			Check(r.S.MarketStatusLines()[0].Contains("candles & trend off"), "daas show / Telegram card say the box is off");
+			r.S.status = StrategyStatus.Running;
+			Call(r.S, "MarketStart");
+			Check(r.Has("Candles & trend is switched off"), "start log says it is off while trend / factor are set");
+			Check(r.S.TrendFilter && r.S.CandleDiffFactor == 2.0, "the trend and factor settings are kept");
 		}
 
 		Console.WriteLine(fails == 0 ? "ALL PASSED" : (fails + " FAILED"));

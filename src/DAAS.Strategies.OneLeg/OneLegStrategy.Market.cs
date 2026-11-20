@@ -10,6 +10,9 @@ namespace DAAS.Strategies.OneLeg;
 
 // Market filters and diagnostics of One Leg.
 //
+// CandleFilters ("Use candles & trend", off for a new strategy) switches 1. and 2. on and off as a whole,
+// keeping their settings; when it is off no candles are built.
+//
 // Candles (MarketCandles) are built per instrument from the fast feed's mid price, CandleTimeframeSec
 // long. They are fed while the strategy is stopped too (MainForm calls FeedIdleQuote), so a strategy
 // that starts has its candles already.
@@ -133,6 +136,11 @@ public partial class OneLegStrategy
 	// Trend filter on / off (off = the instrument's allowed direction only, as before).
 	public bool TrendFilter { get; set; }
 
+	// Master switch of the Candles & trend box: off = no candles, no DiffToOpen floor, no trend filter
+	// (their settings are kept). A configuration saved before it existed loads it as on when it uses
+	// either feature.
+	public bool CandleFilters { get; set; }
+
 	// "EMA" or "SMA".
 	public string TrendMaType
 	{
@@ -185,10 +193,16 @@ public partial class OneLegStrategy
 		}
 	}
 
-	private bool MarketCandlesUsed => CandleDiffFactor > 0.0 || TrendFilter;
+	// The two features as they apply: switched on and the box switched on.
+	private bool DiffFloorOn => CandleFilters && CandleDiffFactor > 0.0;
+
+	private bool TrendOn => CandleFilters && TrendFilter;
+
+	private bool MarketCandlesUsed => DiffFloorOn || TrendOn;
 
 	private void MarketSave(RegistryKey key)
 	{
+		key.SetValue("CandleFilters", CandleFilters.ToString());
 		key.SetValue("CandleTimeframeSec", CandleTimeframeSec.ToString(Inv));
 		key.SetValue("CandleAtrPeriod", CandleAtrPeriod.ToString(Inv));
 		key.SetValue("CandleDiffFactor", CandleDiffFactor.ToString(Inv));
@@ -210,6 +224,8 @@ public partial class OneLegStrategy
 		TrendMaPeriod = (int)PartialRead(key, "TrendMaPeriod", 50.0);
 		TrendSwingBars = (int)PartialRead(key, "TrendSwingBars", 3.0);
 		TrendStrengthAtr = PartialRead(key, "TrendStrengthAtr", 0.5);
+		object master = key.GetValue("CandleFilters");
+		CandleFilters = (master != null) ? string.Equals(master.ToString(), "True", StringComparison.OrdinalIgnoreCase) : (CandleDiffFactor > 0.0 || TrendFilter);
 	}
 
 	// ---------------------------------------------------------------- candles
@@ -296,7 +312,7 @@ public partial class OneLegStrategy
 	{
 		InstrumentMarket m = ins.Market;
 		MarketCandles.Snapshot s = m.Candles.Get();
-		if (TrendFilter)
+		if (TrendOn)
 		{
 			if (s.Trend != m.LoggedTrend)
 			{
@@ -311,7 +327,7 @@ public partial class OneLegStrategy
 				m.LoggedTrend = s.Trend;
 			}
 		}
-		if (CandleDiffFactor > 0.0)
+		if (DiffFloorOn)
 		{
 			double diff = MarketDiffToOpen(ins, s, out double floor);
 			bool raised = diff > ins.DiffToOpen + 1E-09;
@@ -338,7 +354,7 @@ public partial class OneLegStrategy
 	private double MarketDiffToOpen(TInstrument ins, MarketCandles.Snapshot s, out double floor)
 	{
 		floor = 0.0;
-		if (!(CandleDiffFactor > 0.0) || s == null || !s.AtrReady)
+		if (!DiffFloorOn || s == null || !s.AtrReady)
 		{
 			return ins.DiffToOpen;
 		}
@@ -359,7 +375,7 @@ public partial class OneLegStrategy
 	{
 		buy = true;
 		sell = true;
-		if (!TrendFilter || s == null)
+		if (!TrendOn || s == null)
 		{
 			return;
 		}
@@ -567,11 +583,11 @@ public partial class OneLegStrategy
 			return string.Empty;
 		}
 		StringBuilder sb = new StringBuilder();
-		if (TrendFilter)
+		if (TrendOn)
 		{
 			sb.Append(". Trend: ").Append(TrendName(s.Trend));
 		}
-		if (CandleDiffFactor > 0.0 && floor > ins.DiffToOpen + 1E-09)
+		if (DiffFloorOn && floor > ins.DiffToOpen + 1E-09)
 		{
 			sb.Append(". DiffToOpen ").Append(DiffText(ins, ins.DiffToOpen)).Append(" raised to the candle size ").Append(DiffText(ins, floor));
 		}
@@ -599,7 +615,7 @@ public partial class OneLegStrategy
 	{
 		List<string> lines = new List<string>();
 		string hours = (TimeToStartTrade == TimeToStopTrade) ? "no limit" : (HoursText() + ((EntryTimeBlock() == null) ? " (inside)" : " (outside: no new entries)"));
-		lines.Add("Trading hours: " + hours + "; news filter " + (UseNewsFilter ? ((NewsAction == 1) ? "on (don't trade on news)" : "on (trade only on news)") : "off") + "; trend filter " + (TrendFilter ? "on" : "off") + "; DiffToOpen from candles " + ((CandleDiffFactor > 0.0) ? (CandleDiffFactor.ToString("0.##", Inv) + " x ATR" + CandleAtrPeriod) : "off"));
+		lines.Add("Trading hours: " + hours + "; news filter " + (UseNewsFilter ? ((NewsAction == 1) ? "on (don't trade on news)" : "on (trade only on news)") : "off") + (CandleFilters ? ("; trend filter " + (TrendOn ? "on" : "off") + "; DiffToOpen from candles " + (DiffFloorOn ? (CandleDiffFactor.ToString("0.##", Inv) + " x ATR" + CandleAtrPeriod) : "off")) : "; candles & trend off"));
 		foreach (TInstrument ins in lstInstruments.ToArray())
 		{
 			if (ins == null || !ins.Enabled)
@@ -615,7 +631,7 @@ public partial class OneLegStrategy
 				{
 					sb.Append(", average candle ").Append((s.Atr / Math.Pow(10.0, -ins.Digits)).ToString("0.0", Inv)).Append(" points");
 				}
-				if (TrendFilter)
+				if (TrendOn)
 				{
 					sb.Append(", trend ").Append(TrendName(s.Trend)).Append(" (").Append(s.TrendReady ? TrendSides(s.Trend) : (s.Candles + "/" + s.Needed + " candles, both sides")).Append(')');
 				}
@@ -694,6 +710,10 @@ public partial class OneLegStrategy
 		{
 			WriteLog("Trading hours: " + HoursText() + " on the PC clock (now " + DateTime.Now.ToString("HH:mm", Inv) + "); open orders are managed outside these hours too.");
 		}
+		if (!CandleFilters && (CandleDiffFactor > 0.0 || TrendFilter))
+		{
+			WriteLog("Candles & trend is switched off: no DiffToOpen floor and no trend filter (their settings are kept).");
+		}
 		if (UseNewsFilter)
 		{
 			int count = NewsCount();
@@ -725,7 +745,7 @@ public partial class OneLegStrategy
 			InstrumentMarket m = ins.Market;
 			MarketCandles.Snapshot s = m.Candles.Get();
 			StringBuilder sb = new StringBuilder("Market " + ins.Name + ": " + s.Candles + " candles of " + s.TimeframeSec + " s");
-			if (TrendFilter)
+			if (TrendOn)
 			{
 				if (s.TrendReady)
 				{
@@ -737,7 +757,7 @@ public partial class OneLegStrategy
 				}
 			}
 			m.LoggedTrend = s.Trend;
-			if (CandleDiffFactor > 0.0)
+			if (DiffFloorOn)
 			{
 				if (s.AtrReady)
 				{

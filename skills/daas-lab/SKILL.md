@@ -86,6 +86,8 @@ instrument strategies are handled automatically). US30 here has Digits 2: a pric
 - **No effect in OneLeg** (saved and shown, never read by the strategy code - don't spend variants
   on them): `DealyedEntry`, `MaxSecondsToEntry`, `PreExitTolerance`, `PostExitTolerance`,
   `DynamicTolerance` (+ `...Enabled`), `MaxOrdersTotal` (OneLeg opens at most 1 order per instrument).
+- `CandleFilters` (strategy setting, off for a new strategy) - master switch of the two settings below:
+  they only apply while it is `True` (`daas set NAME CandleFilters on`).
 - `CandleDiffFactor` (strategy setting, 0 = off) - DiffToOpen becomes at least this many average
   candles (ATR(`CandleAtrPeriod`) of `CandleTimeframeSec` candles of the fast feed). Try 0.5 / 1 / 1.5:
   fewer signals in volatile periods, the ones left are larger than normal candle noise.

@@ -2231,7 +2231,7 @@ public partial class OneLegStrategy : GInterface3
 			num2++;
 			if (!flag || (text == buyText && !allowBuy) || (text == sellText && !allowSell))
 			{
-				if (TrendFilter && enabled && !(trendBuy && trendSell))
+				if (TrendOn && enabled && !(trendBuy && trendSell))
 				{
 					// Would the instrument's own direction have opened? Then the trend filter stopped it.
 					string wouldSide = null;

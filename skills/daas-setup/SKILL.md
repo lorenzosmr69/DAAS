@@ -77,6 +77,8 @@ strategy settings, not instrument settings (`daas settings NAME`, section "Parti
 Candles of the fast feed's mid price per instrument, `CandleTimeframeSec` long (default 60 — about
 the time a trade is held), built also while the strategy is stopped.
 
+- `CandleFilters` (off by default): the *Use candles & trend* checkbox. `CandleDiffFactor` and `TrendFilter`
+  below only apply while it is `True`; no candles are built while it is off.
 - `CandleDiffFactor` (0 = off, the default): DiffToOpen is at least this many average candles
   (ATR(`CandleAtrPeriod`, default 14)); the instrument's `DiffToOpen` stays the minimum. Until
   `CandleAtrPeriod` candles exist the configured DiffToOpen applies.
@@ -95,7 +97,7 @@ the time a trade is held), built also while the strategy is stopped.
   JP225; AUD: AUS200.
 - Not used by OneLeg (saved only): `MaxOrdersTotal`, `DealyedEntry`, `MaxSecondsToEntry`,
   `PreExitTolerance`, `PostExitTolerance`, `DynamicTolerance`.
-- Example: `"settings": { "CandleDiffFactor": "1", "TrendFilter": "True", "CandleTimeframeSec": "60" }`.
+- Example: `"settings": { "CandleFilters": "True", "CandleDiffFactor": "1", "TrendFilter": "True", "CandleTimeframeSec": "60" }`.
 
 ## Known pitfalls (verified)
 

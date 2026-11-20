@@ -156,6 +156,11 @@ Each OneLeg instrument builds candles from the **fast feed's mid price**, `Candl
 the fast feed connected), so a strategy that starts has them. Settings: OneLeg window → Settings tab →
 *Candles & trend*; `daas settings` / `daas set`; Telegram section *Candles & trend*.
 
+- **On / off** — `CandleFilters`, the box's *Use candles & trend* checkbox (off for a new strategy): unticked,
+  no candles are built and neither feature below applies, whatever they are set to; their settings are
+  kept and greyed out. `daas set NAME CandleFilters on|off`. A strategy saved before this checkbox existed
+  loads it ticked if it already used the DiffToOpen floor or the trend filter.
+
 - **DiffToOpen from the candle size** — `CandleDiffFactor` (0 = off, the default): the difference needed
   to open is at least `CandleDiffFactor` × ATR(`CandleAtrPeriod`, default 14), the average candle size,
   in the instrument's units (points or %). The instrument's `DiffToOpen` stays the minimum. A signal

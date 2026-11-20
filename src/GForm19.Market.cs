@@ -10,6 +10,10 @@ public sealed partial class GForm19
 {
 	private GroupBox groupBox_Market;
 
+	private CheckBox chkCandleFilters;
+
+	private Label lblMarketNote;
+
 	private NumericUpDown nudCandleTimeframe;
 
 	private NumericUpDown nudCandleAtr;
@@ -35,8 +39,21 @@ public sealed partial class GForm19
 		int top = (groupBox_Partial != null) ? (groupBox_Partial.Bottom + PartialBox_S(12)) : groupBox_5.Top;
 		int left = (groupBox_Partial != null) ? groupBox_Partial.Left : (groupBox_0.Right + PartialBox_S(14));
 		groupBox_Market.Location = new Point(left, top);
-		groupBox_Market.Size = new Size(PartialBox_S(340), PartialBox_S(300));
+		groupBox_Market.Size = new Size(PartialBox_S(340), PartialBox_S(327));
 		int y = PartialBox_S(22);
+		// Master switch: unticked = no candles, no DiffToOpen floor, no trend filter; the values below are kept.
+		chkCandleFilters = new CheckBox();
+		chkCandleFilters.Text = "Use candles && trend (ATR / moving average)";
+		chkCandleFilters.Location = new Point(PartialBox_S(10), y);
+		chkCandleFilters.Size = new Size(PartialBox_S(320), PartialBox_S(20));
+		chkCandleFilters.CheckedChanged += dateTimePicker_1_ValueChanged;
+		chkCandleFilters.CheckedChanged += delegate
+		{
+			MarketBox_UpdateEnabled();
+		};
+		toolTip.SetToolTip(chkCandleFilters, "Switches the whole box on or off. Unticked: no candles are built, no DiffToOpen floor and no trend filter; the settings below are kept for later.");
+		groupBox_Market.Controls.Add(chkCandleFilters);
+		y += PartialBox_S(27);
 		nudCandleTimeframe = MarketBox_Row("Candle length (seconds)", 5m, 3600m, 0, y, toolTip, "Candles are built from the fast feed's mid price. Use about the time a trade stays open (60-120 s).");
 		y += PartialBox_S(27);
 		nudCandleAtr = MarketBox_Row("Average candle size: ATR period", 1m, 200m, 0, y, toolTip, "Candles of the ATR (14 = ATR(14)), the average candle size.");
@@ -73,6 +90,8 @@ public sealed partial class GForm19
 		note.Text = "Candles are also built while the strategy is stopped (with the fast feed connected). Until there are enough candles the configured DiffToOpen and both directions apply. Trend, DiffToOpen changes and skipped signals are written to the log.";
 		note.ForeColor = SystemColors.GrayText;
 		groupBox_Market.Controls.Add(note);
+		lblMarketNote = note;
+		MarketBox_UpdateEnabled();
 		tabPage_4.Controls.Add(groupBox_Market);
 		groupBox_Market.BringToFront();
 		try
@@ -136,6 +155,7 @@ public sealed partial class GForm19
 		{
 			return;
 		}
+		chkCandleFilters.Checked = oneLegStrategy_0.CandleFilters;
 		nudCandleTimeframe.Value = PartialBox_Clamp(nudCandleTimeframe, oneLegStrategy_0.CandleTimeframeSec);
 		nudCandleAtr.Value = PartialBox_Clamp(nudCandleAtr, oneLegStrategy_0.CandleAtrPeriod);
 		nudCandleDiffFactor.Value = PartialBox_Clamp(nudCandleDiffFactor, oneLegStrategy_0.CandleDiffFactor);
@@ -144,6 +164,24 @@ public sealed partial class GForm19
 		nudTrendMaPeriod.Value = PartialBox_Clamp(nudTrendMaPeriod, oneLegStrategy_0.TrendMaPeriod);
 		nudTrendSwingBars.Value = PartialBox_Clamp(nudTrendSwingBars, oneLegStrategy_0.TrendSwingBars);
 		nudTrendStrength.Value = PartialBox_Clamp(nudTrendStrength, oneLegStrategy_0.TrendStrengthAtr);
+		MarketBox_UpdateEnabled();
+	}
+
+	// Everything below the master checkbox is greyed out while it is unticked (values kept). Only the
+	// box's own controls: locking the tab while the strategy runs disables the box itself.
+	private void MarketBox_UpdateEnabled()
+	{
+		if (groupBox_Market == null || chkCandleFilters == null)
+		{
+			return;
+		}
+		foreach (Control c in groupBox_Market.Controls)
+		{
+			if (c != chkCandleFilters && c != lblMarketNote)
+			{
+				c.Enabled = chkCandleFilters.Checked;
+			}
+		}
 	}
 
 	// Controls -> strategy ("Apply changes").
@@ -153,6 +191,7 @@ public sealed partial class GForm19
 		{
 			return;
 		}
+		oneLegStrategy_0.CandleFilters = chkCandleFilters.Checked;
 		oneLegStrategy_0.CandleTimeframeSec = (int)nudCandleTimeframe.Value;
 		oneLegStrategy_0.CandleAtrPeriod = (int)nudCandleAtr.Value;
 		oneLegStrategy_0.CandleDiffFactor = (double)nudCandleDiffFactor.Value;

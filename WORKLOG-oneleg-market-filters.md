@@ -32,6 +32,7 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [x] Committed on branch `oneleg-market-filters` and pushed (parts 1–3)
 - [x] Part 3: review fixes (`d70c952`), 5 test programs ALL PASSED under Mono
 - [x] `main` fast-forwarded to this branch; CI builds and passes all five test programs on Windows (run #5)
+- [x] Part 4: *Use candles & trend* checkbox (`CandleFilters`), tests 121 checks ALL PASSED under Mono
 - [ ] Publish: blocked on the missing `RELEASES_TOKEN` secret (see "Release")
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
@@ -47,14 +48,37 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
     `secret RELEASES_TOKEN is not set`; the installed v1.1.31 was released with `release.ps1` from the PC.
   - Run #5 (`cb43ef6`, v1.1.36): `build.ps1` OK and all five test programs ALL PASSED on windows-latest (lot-step
     included). Stopped at "Build and publish": `secret RELEASES_TOKEN is not set`. **Nothing published yet.**
-  - To publish (user): add the repository secret `RELEASES_TOKEN` (fine-grained PAT, Contents: Read and write on
-    `faustodimarco/DAAS-releases`), then *Re-run jobs* on run #5 (releases v1.1.36 from `cb43ef6`) or *Run
-    workflow* on `main`; or from the PC: `git pull`, then `.\release.ps1 -NotesFile notes.md` after bumping or
-    passing `-Version 1.1.36`.
+  - 2026-11-20: the user's *Check for updates* found nothing new: correct, the newest published release is still
+    v1.1.31 (checked on `faustodimarco/DAAS-releases`). Publishing needs the user's PC or the token; this cloud
+    session cannot build the Windows exe for release nor upload to DAAS-releases.
+  - Part 4 pushed to `main` afterwards, so re-running run #5 would publish v1.1.36 WITHOUT the checkbox. To publish
+    everything (user): add the repository secret `RELEASES_TOKEN` (fine-grained PAT, Contents: Read and write on
+    `faustodimarco/DAAS-releases`), then *Run workflow* on `main` (version = 1.1.<commit count of main>); or from
+    the PC: `git pull origin main`, then `.\release.ps1 -Version 1.1.<n> -Notes "..."`.
 - What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
   the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
   DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
   in a Telegram group the users' own IDs must be listed too.
+
+## Part 4 — "Use candles & trend" checkbox (user request, 2026-11-20)
+
+User asked whether ATR / EMA can come from MT5 (no: platforms compute them from bars; MT4 / MT5 libraries can
+download bars, `MT5API.DownloadQuoteHistory`, `QuoteClient.DownloadQuoteHistory`, not used yet), whether it is
+always on (no: off by default) and asked for a checkbox; chose a master on/off checkbox.
+
+- `OneLegStrategy.CandleFilters` (bool, saved as `CandleFilters`, off for a new strategy). `DiffFloorOn` =
+  CandleFilters && CandleDiffFactor > 0, `TrendOn` = CandleFilters && TrendFilter; every decision, log and status
+  line uses them. Off: no candles built, no floor, no trend filter, settings kept; start log says so when a
+  feature is set; `daas show` / Telegram card: "candles & trend off".
+- Loading a configuration without the value: on if it used either feature (no change for existing strategies).
+- Window: checkbox at the top of the box (box 27 px taller, ends at y≈718 of the 834 px tab); everything below it
+  except the note is greyed while unticked. Rendered under Mono / Xvfb ticked and unticked: fits, no overflow.
+- Telegram (section Candles & trend) and `daas set NAME CandleFilters on|off`; README, daas-lab and daas-setup
+  skills (setup example now includes `"CandleFilters": "True"`).
+- Tests: `Make()` switches the box on; group 12 defaults / round trip / clone / migration (old config with trend
+  on loads on, saved off stays off); group 14 has 9 settings; new group 16 (box off: no candles, a buy opens in a
+  bearish market, status and start log). oneleg-market 121, partials 60, binance-fix 100, dxtrade 39, lot-step:
+  ALL PASSED under Mono.
 
 ## Part 3 — fixes from the code review (same branch)
 
