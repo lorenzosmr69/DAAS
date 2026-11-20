@@ -32,8 +32,10 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
 - [x] Committed on branch `oneleg-market-filters` and pushed (parts 1–3)
 - [x] Part 3: review fixes (`d70c952`), 5 test programs ALL PASSED under Mono
 - [x] `main` fast-forwarded to this branch; CI builds and passes all five test programs on Windows (run #5)
+- [x] Published: **v1.1.37** on 2026-11-20 from the PC with `release.ps1` (see "Release"); CI publishing still
+      needs the `RELEASES_TOKEN` secret
 - [x] Part 4: *Use candles & trend* checkbox (`CandleFilters`), tests 121 checks ALL PASSED under Mono
-- [ ] Publish: blocked on the missing `RELEASES_TOKEN` secret (see "Release")
+- [ ] Publish part 4: NOT in v1.1.37 (made after it); goes into the next release (1.1.38+)
 - [ ] Live check on a demo account (not possible here: DAAS not running on this machine) — see
       "How to verify live" below
 
@@ -48,13 +50,23 @@ Runtime install used by the user: `C:\Users\Administrator\Desktop\DAAS-clean` (n
     `secret RELEASES_TOKEN is not set`; the installed v1.1.31 was released with `release.ps1` from the PC.
   - Run #5 (`cb43ef6`, v1.1.36): `build.ps1` OK and all five test programs ALL PASSED on windows-latest (lot-step
     included). Stopped at "Build and publish": `secret RELEASES_TOKEN is not set`. **Nothing published yet.**
-  - 2026-11-20: the user's *Check for updates* found nothing new: correct, the newest published release is still
-    v1.1.31 (checked on `faustodimarco/DAAS-releases`). Publishing needs the user's PC or the token; this cloud
-    session cannot build the Windows exe for release nor upload to DAAS-releases.
-  - Part 4 pushed to `main` afterwards, so re-running run #5 would publish v1.1.36 WITHOUT the checkbox. To publish
-    everything (user): add the repository secret `RELEASES_TOKEN` (fine-grained PAT, Contents: Read and write on
-    `faustodimarco/DAAS-releases`), then *Run workflow* on `main` (version = 1.1.<commit count of main>); or from
-    the PC: `git pull origin main`, then `.\release.ps1 -Version 1.1.<n> -Notes "..."`.
+  - 2026-11-20: the user's *Check for updates* found nothing new at that moment: correct, the newest release on
+    `faustodimarco/DAAS-releases` was still v1.1.31. This cloud session cannot build the Windows exe for release
+    nor upload to DAAS-releases, so publishing was left to the user's PC.
+- **2026-11-20: v1.1.37 published** from this PC (`main` = `5eccde9`, commit count 37, so the number follows the
+  workflow's scheme and the next CI release would be 1.1.38+): `.\release.ps1 -Version 1.1.37 -NotesFile
+  out/release-notes-1.1.37.md`. Before it: clean `build.ps1` and all five test programs ALL PASSED locally
+  (oneleg-market, oneleg-partials, binance-fix, dxtrade, tradelocker-lotstep). Release
+  https://github.com/faustodimarco/DAAS-releases/releases/tag/v1.1.37, asset `DAAS-update.zip` 41,711,810 B
+  (`DAAS.exe` + `mt5api.dll` + `MT4ServerAPI.dll`), sha256
+  `f079dcd3ec9ed0982ec41dfffe09b94ba1c1e4fca9c8018f70661a1e672b97d1` = the notes' last line = the downloaded
+  asset. Local tag `v1.1.37` (not pushed, like v1.1.24-31). Running DAAS copies offer it at their next check.
+  Not done: a live run on a demo (DAAS was not running here) — see "How to verify live"; the first MT5 login
+  with the new DLL shows whether mtapi's licence service accepts the default key.
+- **Part 4 (checkbox) is not in v1.1.37**: it was committed after `5eccde9`. To publish it: from the PC,
+  `git pull origin main`, then `.\release.ps1 -Version 1.1.<commit count of main> -Notes "..."`; or add the
+  repository secret `RELEASES_TOKEN` (fine-grained PAT, Contents: Read and write on `faustodimarco/DAAS-releases`)
+  and *Run workflow* on `main`.
 - What users get with it (README "Updates" applies: strategies stay stopped, sessions reconnect): parts 1–3 and
   the new MT4 / MT5 DLLs. After it, MT4 / MT5 / FIX passwords are re-saved encrypted, so going back to an older
   DAAS.exe needs them entered again; FIX brokers with self-signed certificates need `DAAS_FIX_INSECURE_TLS=1`;
