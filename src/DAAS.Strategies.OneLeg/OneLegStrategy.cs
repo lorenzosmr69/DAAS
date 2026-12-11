@@ -1121,9 +1121,13 @@ public partial class OneLegStrategy : GInterface3
 		}
 		method_0();
 		CheckForHangedOrders();
+		CheckSentOrders();
 		if (!label.Contains(Class439.smethod_0(-435369509)) && (DateTime.Now - orderLastCheckTime).TotalSeconds > 10.0)
 		{
-			method_10();
+			lock (orderSync)
+			{
+				method_10();
+			}
 			orderLastCheckTime = DateTime.Now;
 		}
 		CheckEquity();
@@ -1318,7 +1322,7 @@ public partial class OneLegStrategy : GInterface3
 		}
 	}
 
-	public bool ProcessOrder(FXSession session, FXOrder order)
+	private bool ProcessOrderCore(FXSession session, FXOrder order)
 	{
 		Class650 @class = new Class650();
 		@class.fxorder_0 = order;
@@ -1363,6 +1367,7 @@ public partial class OneLegStrategy : GInterface3
 					{
 						fXOrder2.ClientOrderId = string.Empty;
 						fXOrder2.Manual = false;
+						CloseRefused(fXOrder2, @class.fxorder_0.Comment);
 						WriteLog(@class.fxorder_0.ToString() + Class439.smethod_0(-435324885));
 						return true;
 					}
@@ -1383,6 +1388,7 @@ public partial class OneLegStrategy : GInterface3
 					}
 					lstHistoryOrders.Add(fXOrder2);
 					orderLastSentTime = DateTime.Now;
+					CloseDone(fXOrder2);
 					lstOpenedOrders.Remove(fXOrder2);
 					NewOrder = true;
 					MarketLogClose(fXOrder2, MarketInstrumentFor(fXOrder2.Symbol), (@class.fxorder_0.Profit != 0.0) ? @class.fxorder_0.Comission : fXOrder2.Comission);
@@ -1397,7 +1403,7 @@ public partial class OneLegStrategy : GInterface3
 							PartialOnReject(@class.fxorder_0, fXOrder2, tInstrument);
 							return true;
 						}
-						if (!@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365367)) && !@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365349)))
+						if (!@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365367)) && !@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365349)) && !IsMarketClosed(@class.fxorder_0.Comment))
 						{
 							ErrorCounter++;
 						}
@@ -1411,9 +1417,21 @@ public partial class OneLegStrategy : GInterface3
 						{
 							fXOrder2.ClientOrderId = string.Empty;
 							fXOrder2.Manual = false;
+							CloseRefused(fXOrder2, @class.fxorder_0.Comment);
 							if (MaxErrors > 0 && ErrorCounter >= MaxErrors)
 							{
 								WriteLog(string.Format(Class439.smethod_0(-435317318), ErrorCounter));
+								ErrorCounter = 0;
+								enabled = false;
+							}
+						}
+						else
+						{
+							OpenRefused(tInstrument, @class.fxorder_0.Comment);
+							if (MaxErrors > 0 && ErrorCounter >= MaxErrors)
+							{
+								WriteLog(string.Format("Trading was blocked after {0} consecutive rejected orders (MaxErrors)", ErrorCounter));
+								Alert("Trading blocked", string.Format("trading blocked after {0} consecutive rejected orders (MaxErrors). Re-enable it in the strategies list.", ErrorCounter));
 								ErrorCounter = 0;
 								enabled = false;
 							}
@@ -1460,6 +1478,7 @@ public partial class OneLegStrategy : GInterface3
 							ConsecutiveLoseOrdersCounter = 0;
 							enabled = false;
 						}
+						CloseDone(fXOrder2);
 						lstOpenedOrders.Remove(fXOrder2);
 						NewOrder = true;
 						if (@class.fxorder_0.Profit != 0.0)
@@ -1675,7 +1694,7 @@ public partial class OneLegStrategy : GInterface3
 		return lstOpenedOrders.Count;
 	}
 
-	private void method_3(TInstrument tinstrument_0, string string_9, double double_5, double double_6)
+	private void method_3Core(TInstrument tinstrument_0, string string_9, double double_5, double double_6)
 	{
 		if (CheckForCloseAll(tinstrument_0))
 		{
@@ -1723,6 +1742,10 @@ public partial class OneLegStrategy : GInterface3
 						if (SlowSession.AllowedTradeInterval > 0 && (DateTime.Now - (SlowSession.TradeSession as GInterface0).LastOrderSendTime).TotalSeconds < (double)SlowSession.AllowedTradeInterval)
 						{
 							break;
+						}
+						if (CloseRetryWait(fXOrder))
+						{
+							continue;
 						}
 						string text = Class439.smethod_0(-435317502);
 						string text2 = Class439.smethod_0(-435317476) + int_20 + Class439.smethod_0(-435325647);
@@ -2095,7 +2118,7 @@ public partial class OneLegStrategy : GInterface3
 		}
 	}
 
-	public void CheckForOpen(TInstrument Instrument, double Bid, double Ask, TInstrument masterInstrument = null, string masterDirection = "", double masterDiff = 0.0)
+	private void CheckForOpenCore(TInstrument Instrument, double Bid, double Ask, TInstrument masterInstrument = null, string masterDirection = "", double masterDiff = 0.0)
 	{
 		if ((masterInstrument != null && masterInstrument.Name != Instrument.Name) || (SlowSession.QuotesSession as GInterface0).Status != 0 || !Instrument.Enabled || Instrument.ProcessingOrder || Instrument.CloseAll || (Instrument.MaxSpreadFast >= 0.0 && Instrument.CurrSpreadFast >= Instrument.MaxSpreadFast) || (Instrument.MaxSpreadSlow >= 0.0 && Instrument.CurrSpreadSlow >= Instrument.MaxSpreadSlow) || (Instrument.MinSpreadSlow > 0.0 && Instrument.CurrSpreadSlow < Instrument.MinSpreadSlow))
 		{
@@ -2650,6 +2673,7 @@ public partial class OneLegStrategy : GInterface3
 		connectionStatus_0 = (SlowSession.TradeSession as GInterface0).Status;
 		int_20 = 0;
 		TickCounterFast = 0;
+		WatchdogReset();
 		foreach (TInstrument lstInstrument in lstInstruments)
 		{
 			lstInstrument.ProcessingOrder = false;
@@ -2857,51 +2881,6 @@ public partial class OneLegStrategy : GInterface3
 		}
 		catch (Exception)
 		{
-		}
-	}
-
-	public void CheckForHangedOrders()
-	{
-		if (!enabled || !AllConnected())
-		{
-			return;
-		}
-		if (int_21 > 0)
-		{
-			WriteLog(Class439.smethod_0(-435371794));
-			enabled = false;
-			int_21 = 0;
-		}
-		try
-		{
-			lstOpenedOrders.RemoveAll(Class651.class651_0.method_3);
-		}
-		catch
-		{
-		}
-		using List<FXOrder>.Enumerator enumerator = lstOpenedOrders.GetEnumerator();
-		while (enumerator.MoveNext())
-		{
-			Class652 @class = new Class652();
-			@class.fxorder_0 = enumerator.Current;
-			if ((@class.fxorder_0.ClientOrderId != string.Empty || @class.fxorder_0.CloseOrderId != string.Empty) && (DateTime.Now - @class.fxorder_0.TimeSent).TotalSeconds > 120.0)
-			{
-				int_21++;
-				WriteLog(Class439.smethod_0(-435371861) + @class.fxorder_0.ExchangeOrderId.ToString());
-				if ((Application.OpenForms[Class439.smethod_0(-435360140)] as global::MainForm).gclass32_0.bool_2)
-				{
-					pendingAlerts.Add(new PendingAlert(Class439.smethod_0(-435371897), Class439.smethod_0(-435364538) + label + Class439.smethod_0(-435371883) + @class.fxorder_0.ExchangeOrderId.ToString() + Class439.smethod_0(-435371967)));
-				}
-				@class.fxorder_0.ClientOrderId = string.Empty;
-				@class.fxorder_0.CloseOrderId = string.Empty;
-				@class.fxorder_0.errorCounter++;
-				TInstrument tInstrument = lstInstruments.FirstOrDefault(@class.method_0);
-				if (tInstrument != null)
-				{
-					tInstrument.ProcessingOrder = false;
-					tInstrument.tempId = string.Empty;
-				}
-			}
 		}
 	}
 
