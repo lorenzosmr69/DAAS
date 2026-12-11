@@ -30,7 +30,7 @@ public partial class OneLegStrategy
 {
 	private const int SentOrderTimeoutSeconds = 30;
 
-	private const int CloseRetrySeconds = 5;
+	private const int CloseRetrySeconds = 1;
 
 	private const int HangEntryPauseSeconds = 60;
 
