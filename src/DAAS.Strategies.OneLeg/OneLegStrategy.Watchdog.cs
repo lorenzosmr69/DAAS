@@ -17,12 +17,15 @@ namespace DAAS.Strategies.OneLeg;
 //    order lists, so a fill can no longer arrive before the strategy has recorded what it sent;
 //  * a timeout for opening orders: after SentOrderTimeoutSeconds the account is checked (MT5) and a
 //    position found there is taken over (so its hidden SL/TP and trailing work); otherwise the instrument
-//    is released. Either way the log says so and an alert goes to Telegram;
+//    is released;
 //  * an answer that arrives after that release is still matched to its instrument;
-//  * a refused close (market closed) is retried every CloseRetrySeconds instead of on every tick, and a
-//    refused opening order with the market closed pauses new entries for MarketClosedEntryPauseSeconds;
+//  * a refused opening order is never sent again: the signal is gone, the log says why it failed;
+//  * a refused close is retried at most every CloseRetrySeconds (the position must still be closed, but
+//    not with one request per tick while the market is closed);
 //  * a close without answer no longer switches the whole strategy off for good: new entries pause for
-//    HangEntryPauseSeconds and an alert is sent.
+//    HangEntryPauseSeconds.
+// Every one of these raises the strategy's error counter (the Errors column turns red) and writes an
+// "ERROR:" line with the reason to the strategy log. No Telegram alerts.
 public partial class OneLegStrategy
 {
 	private const int SentOrderTimeoutSeconds = 30;
@@ -30,8 +33,6 @@ public partial class OneLegStrategy
 	private const int CloseRetrySeconds = 5;
 
 	private const int HangEntryPauseSeconds = 60;
-
-	private const int MarketClosedEntryPauseSeconds = 60;
 
 	private readonly object orderSync = new object();
 
@@ -97,17 +98,37 @@ public partial class OneLegStrategy
 		}
 	}
 
-	private void Alert(string title, string text)
+	// An order problem: shown in the Errors column of the strategies list and explained in the log.
+	private void Fault(string text)
 	{
+		errorCounter++;
+		WriteLog("ERROR: " + text);
+	}
+
+	private static string Ms(DateTime from)
+	{
+		return ((int)(DateTime.Now - from).TotalMilliseconds).ToString() + " ms";
+	}
+
+	// method_4 waits SLDelay ms before setting the hidden SL / TP of a new order; that wait runs inside an
+	// order event, so the lock is let go meanwhile (ticks and other orders must not wait for it).
+	private void SleepUnlocked(int ms)
+	{
+		bool held = System.Threading.Monitor.IsEntered(orderSync);
+		if (held)
+		{
+			System.Threading.Monitor.Exit(orderSync);
+		}
 		try
 		{
-			lock (pendingAlerts)
-			{
-				pendingAlerts.Add(new PendingAlert(title, "Strategy " + label + ": " + text));
-			}
+			System.Threading.Thread.Sleep(ms);
 		}
-		catch
+		finally
 		{
+			if (held)
+			{
+				System.Threading.Monitor.Enter(orderSync);
+			}
 		}
 	}
 
@@ -129,28 +150,16 @@ public partial class OneLegStrategy
 		closeRetryAfter[order.ExchangeOrderId] = DateTime.Now.AddSeconds(CloseRetrySeconds);
 		if (first)
 		{
-			WriteLog("Close of order #" + order.ExchangeOrderId + " was refused (" + reason + "): retrying every " + CloseRetrySeconds + " s until it goes through");
-			if (IsMarketClosed(reason))
-			{
-				Alert("Close refused", "close of order #" + order.ExchangeOrderId + " [" + order.Symbol + "] refused: market closed. Retrying every " + CloseRetrySeconds + " s.");
-			}
+			Fault("close of order #" + order.ExchangeOrderId + " [" + order.Symbol + "] refused by the broker: " + reason + " (answer after " + Ms(order.TimeSent) + "). The position is still open: the close is tried again at most every " + CloseRetrySeconds + " s while its exit condition holds");
 		}
 	}
 
-	// A refused OPENING order. With the market closed every new signal would be refused the same way (one
-	// request per tick during the break): new entries pause for MarketClosedEntryPauseSeconds.
-	private void OpenRefused(TInstrument instrument, string reason)
+	// A refused OPENING order: not sent again (the opportunity was at that moment). Logged with the reason.
+	private void OpenRefused(TInstrument instrument, FXOrder sent, string reason)
 	{
-		if (!IsMarketClosed(reason))
-		{
-			return;
-		}
-		bool first = DateTime.Now >= entryPauseUntil;
-		entryPauseUntil = DateTime.Now.AddSeconds(MarketClosedEntryPauseSeconds);
-		if (first)
-		{
-			WriteLog("Market closed for " + (instrument?.Name ?? "the instrument") + ": new entries paused for " + MarketClosedEntryPauseSeconds + " s");
-		}
+		string what = (sent != null) ? (sent.Side.ToString() + " " + sent.Volume.ToString("0.##") + " " + sent.Symbol + " at " + sent.RequestedPrice.ToString("0.#####")) : (instrument?.Name ?? "?");
+		string when = (sent != null) ? (", answer after " + Ms(sent.TimeSent)) : string.Empty;
+		Fault("entry " + what + " refused by the broker: " + (string.IsNullOrEmpty(reason) ? "no reason given" : reason) + when + ". Not retried: the next signal opens normally");
 	}
 
 	// True while a refused close has to wait. Called from the close path in method_3Core.
@@ -191,14 +200,13 @@ public partial class OneLegStrategy
 		lateIds.Remove(order.ClientOrderId);
 		if (order.Status != ordStatus.FILLED)
 		{
-			WriteLog("Late answer for order request " + order.ClientOrderId + ": " + order.Status.ToString().ToLower() + " (instrument was already released)");
+			WriteLog("Late answer for order request " + order.ClientOrderId + ": " + order.Status.ToString().ToLower() + " " + order.Comment + " (instrument was already released)");
 			return;
 		}
 		if (instrument.tempId != string.Empty)
 		{
 			// Another order of this instrument is in flight; its id cannot be replaced.
-			WriteLog("Late fill for order request " + order.ClientOrderId + " (" + order.Symbol + ") could not be taken over while another order is in flight: CHECK THE ACCOUNT");
-			Alert("Unmanaged position", "late fill for request " + order.ClientOrderId + " [" + order.Symbol + "] could not be taken over: check the account.");
+			Fault("late fill for order request " + order.ClientOrderId + " (" + order.Symbol + " #" + order.ExchangeOrderId + ") could not be taken over while another order is in flight: the position is NOT managed, check the account");
 			return;
 		}
 		WriteLog("Late fill for order request " + order.ClientOrderId + " (" + order.Symbol + "): taken over");
@@ -235,8 +243,7 @@ public partial class OneLegStrategy
 					instrument.tempId = string.Empty;
 				}
 				entryPauseUntil = DateTime.Now.AddSeconds(HangEntryPauseSeconds);
-				WriteLog("No response for operation on order # " + order.ExchangeOrderId + " within 2 minutes: request released, the close will be retried; new entries paused for " + HangEntryPauseSeconds + " s");
-				Alert("No response", "no response for operation on order " + order.ExchangeOrderId + " [" + order.Symbol + "] within 2 minutes. Close retried, new entries paused " + HangEntryPauseSeconds + " s.");
+				Fault("no response from the broker in 2 minutes for request " + id + " on order #" + order.ExchangeOrderId + " [" + order.Symbol + "] (sent " + order.TimeSent.ToString("HH:mm:ss.fff") + "): request released, the exit is tried again on its next trigger; new entries paused for " + HangEntryPauseSeconds + " s");
 			}
 			int_21 = 0;
 		}
@@ -281,8 +288,7 @@ public partial class OneLegStrategy
 				if (found != null)
 				{
 					found.ClientOrderId = id;
-					WriteLog("No answer in " + SentOrderTimeoutSeconds + " s for order request " + id + " (" + what + "), but position #" + found.ExchangeOrderId + " is open on the account: taken over");
-					Alert("Order recovered", "no answer for " + what + " but position #" + found.ExchangeOrderId + " was found on the account and taken over.");
+					Fault("no answer in " + SentOrderTimeoutSeconds + " s for entry request " + id + " (" + what + ", sent " + since.ToString("HH:mm:ss.fff") + "), but position #" + found.ExchangeOrderId + " is open on the account at " + found.FillPrice.ToString("0.#####") + ": taken over, its exits are managed from now");
 					ProcessOrderCore(SlowSession, found);
 					if (instrument.ProcessingOrder && instrument.tempId == id)
 					{
@@ -299,8 +305,7 @@ public partial class OneLegStrategy
 					{
 						lstOrdersSent.Remove(sent);
 					}
-					WriteLog("No answer in " + SentOrderTimeoutSeconds + " s for order request " + id + " (" + what + ") and no matching position on the account: instrument released");
-					Alert("No answer", "no answer in " + SentOrderTimeoutSeconds + " s for " + what + ". Instrument released: check the account.");
+					Fault("no answer in " + SentOrderTimeoutSeconds + " s for entry request " + id + " (" + what + ", sent " + since.ToString("HH:mm:ss.fff") + ") and no matching position found on the account" + ((SlowSession.quoteConnectionType == SessionType.MT5) ? string.Empty : " (account not checked: MT5 direct only)") + ": instrument released, see the connection log for request " + id);
 				}
 			}
 		}
@@ -349,7 +354,7 @@ public partial class OneLegStrategy
 			{
 				if (matches.Count > 1)
 				{
-					WriteLog(matches.Count + " unmanaged positions match order request " + sent.ClientOrderId + ": none taken over, CHECK THE ACCOUNT");
+					Fault(matches.Count + " unmanaged positions match entry request " + sent.ClientOrderId + " (" + sent.Symbol + "): none taken over, check the account");
 				}
 				return null;
 			}
@@ -368,7 +373,7 @@ public partial class OneLegStrategy
 		}
 		catch (Exception ex)
 		{
-			WriteLog("Account check for order request " + sent.ClientOrderId + " failed: " + ex.Message);
+			WriteLog("Account check for entry request " + sent.ClientOrderId + " failed: " + ex.Message);
 			return null;
 		}
 	}

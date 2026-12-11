@@ -1427,11 +1427,10 @@ public partial class OneLegStrategy : GInterface3
 						}
 						else
 						{
-							OpenRefused(tInstrument, @class.fxorder_0.Comment);
+							OpenRefused(tInstrument, fXOrder, @class.fxorder_0.Comment);
 							if (MaxErrors > 0 && ErrorCounter >= MaxErrors)
 							{
-								WriteLog(string.Format("Trading was blocked after {0} consecutive rejected orders (MaxErrors)", ErrorCounter));
-								Alert("Trading blocked", string.Format("trading blocked after {0} consecutive rejected orders (MaxErrors). Re-enable it in the strategies list.", ErrorCounter));
+								Fault(string.Format("trading disabled after {0} consecutive refused entries (MaxErrors): tick the strategy again in the strategies list to re-enable it", ErrorCounter));
 								ErrorCounter = 0;
 								enabled = false;
 							}
@@ -1932,7 +1931,7 @@ public partial class OneLegStrategy : GInterface3
 		double hiddenTakeProfit = 0.0;
 		if (SLDelay > 0)
 		{
-			Thread.Sleep(SLDelay);
+			SleepUnlocked(SLDelay);
 		}
 		double num = tinstrument_0.StopLoss;
 		double num2 = tinstrument_0.TakeProfit;
