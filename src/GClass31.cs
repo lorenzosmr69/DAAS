@@ -1280,6 +1280,29 @@ public sealed class GClass31 : GInterface0
 		}
 	}
 
+	// Server time minus PC time in seconds (int.MinValue until the first quote); used by the One Leg order watchdog.
+	public double ServerTimeShift => double_2;
+
+	// Trade results that end a request without execution. The list above this one named only some of them.
+	private static readonly string[] FinalFailureParts = new string[]
+	{
+		"MARKET_CLOSED", "TRADE_DISABLED", "AUTOTRADE_DISABLE", "OFF_QUOTES", "PRICE_CHANGED", "INVALID", "TIMEOUT",
+		"LIMIT_REACHED", "PROHIBITED", "FIFO", "BUSY", "TOO_MANY", "TOO_FREQUENT", "NOT_MONEY", "NO_MONEY", "LOCKED",
+		"DENIED", "NOT_EXISTS", "REJECT", "CANCEL", "ONLY", "ERROR", "UNSUPPORTED", "NO_CONNECT", "NO_PRICES", "REQUOTE"
+	};
+
+	private static bool IsFinalFailure(string status)
+	{
+		foreach (string part in FinalFailureParts)
+		{
+			if (status.Contains(part))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void method_11(MT5API mt5API_1, OrderProgress orderProgress_0)
 	{
 		Class278 @class = new Class278();
@@ -1315,7 +1338,7 @@ public sealed class GClass31 : GInterface0
 			{
 			}
 		}
-		if (@class.orderProgress_0.TradeResult.Status != Msg.REQUEST_CANCELLED && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_REJECTED && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_REJECTED_TO_ABSENCE_CONNECT && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_TIMEOUT && @class.orderProgress_0.TradeResult.Status != Msg.UNSUPPORTED_FILLING_MODE && @class.orderProgress_0.TradeResult.Status != Msg.POSITION_NOT_EXISTS && @class.orderProgress_0.TradeResult.Status != Msg.POSITION_LIMIT_REACHED && @class.orderProgress_0.TradeResult.Status != Msg.NO_MONEY && @class.orderProgress_0.TradeResult.Status != Msg.NO_PRICES && @class.orderProgress_0.TradeResult.Status != Msg.NO_CONNECTION && @class.orderProgress_0.TradeResult.Status != Msg.REQUOTE && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261114)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261100)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261146)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261123)))
+		if (!IsFinalFailure(@class.orderProgress_0.TradeResult.Status.ToString()) && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_CANCELLED && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_REJECTED && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_REJECTED_TO_ABSENCE_CONNECT && @class.orderProgress_0.TradeResult.Status != Msg.REQUEST_TIMEOUT && @class.orderProgress_0.TradeResult.Status != Msg.UNSUPPORTED_FILLING_MODE && @class.orderProgress_0.TradeResult.Status != Msg.POSITION_NOT_EXISTS && @class.orderProgress_0.TradeResult.Status != Msg.POSITION_LIMIT_REACHED && @class.orderProgress_0.TradeResult.Status != Msg.NO_MONEY && @class.orderProgress_0.TradeResult.Status != Msg.NO_PRICES && @class.orderProgress_0.TradeResult.Status != Msg.NO_CONNECTION && @class.orderProgress_0.TradeResult.Status != Msg.REQUOTE && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261114)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261100)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261146)) && !@class.orderProgress_0.TradeResult.Status.ToString().Contains(Class439.smethod_0(-435261123)))
 		{
 			if (@class.orderProgress_0.TradeResult.Status == Msg.REQUEST_EXECUTED && @class.orderProgress_0.TradeResult.OpenPrice > 0.0)
 			{
