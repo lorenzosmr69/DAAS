@@ -432,14 +432,51 @@ internal sealed class Class184 : GInterface1
 		}
 	}
 
+	// Stream address: from the price session's API key field, which Bybit's public stream does not use (BybitServers.cs).
+	// Empty = Bybit live, "hyro" = HyroTrader simulator, "testnet", or a full wss:// address.
 	private void method_2()
 	{
-		imethod_1(Class439.smethod_0(-435372184));
+		imethod_1(BybitServers.Stream(imethod_2()));
+	}
+
+	// Bybit closes a public stream that sends nothing for a while: {"op":"ping"} every 20 s while it is open.
+	private System.Threading.Timer bybitPingTimer;
+
+	private void BybitStartPing()
+	{
+		BybitStopPing();
+		bybitPingTimer = new System.Threading.Timer(delegate
+		{
+			try
+			{
+				if (webSocket_0 != null && webSocket_0.State == WebSocketState.Open)
+				{
+					webSocket_0.Send("{\"op\":\"ping\"}");
+				}
+			}
+			catch (Exception)
+			{
+			}
+		}, null, 20000, 20000);
+	}
+
+	private void BybitStopPing()
+	{
+		try
+		{
+			bybitPingTimer?.Dispose();
+		}
+		catch (Exception)
+		{
+		}
+		bybitPingTimer = null;
 	}
 
 	private void method_3(object sender, EventArgs e)
 	{
 		imethod_25(Class439.smethod_0(-435405097));
+		imethod_25("Stream: " + imethod_0());
+		BybitStartPing();
 		int_1 = 0;
 		timer_0.Enabled = false;
 		imethod_13(ConnectionStatus.CONNECTED);
@@ -590,6 +627,7 @@ internal sealed class Class184 : GInterface1
 			item.gclass21_0.list_1.Clear();
 		}
 		imethod_25(Class439.smethod_0(-435404936));
+		BybitStopPing();
 		timer_0.Enabled = false;
 		if (imethod_12() != ConnectionStatus.DISCONNECTED)
 		{
@@ -687,7 +725,8 @@ internal sealed class Class184 : GInterface1
 			gClass.gclass21_0.list_0.Clear();
 			gClass.gclass21_0.list_1.Clear();
 			string empty = string.Empty;
-			empty = Class439.smethod_0(-435372308) + gClass.Name + Class439.smethod_0(-435373204);
+			// Same topic as the subscription (it used to name BitMEX's orderBookL2_25, which Bybit does not know).
+			empty = "{\"op\":\"unsubscribe\",\"args\":[\"orderbook." + imethod_8() + "." + gClass.Name + "\"]}";
 			webSocket_0.Send(empty);
 		}
 	}

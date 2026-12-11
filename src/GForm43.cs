@@ -1850,6 +1850,15 @@ public sealed partial class GForm43 : Form
 
 	private void comboBox_5_SelectedIndexChanged(object sender, EventArgs e)
 	{
+		if ((WebAPIProvider)comboBox_5.SelectedValue == WebAPIProvider.BYBIT_USDT_PERPERTUAL)
+		{
+			// Bybit needs no passphrase: this field chooses the server instead (BybitServers.cs): empty = Bybit,
+			// hyro = HyroTrader simulator, demo, testnet, or an https:// address.
+			label_34.Visible = true;
+			textBox_22.Visible = true;
+			label_34.Text = "Server";
+			return;
+		}
 		if ((WebAPIProvider)comboBox_5.SelectedValue == WebAPIProvider.BITSTAMP)
 		{
 			label_34.Visible = true;
@@ -1933,6 +1942,15 @@ public sealed partial class GForm43 : Form
 			label_36.Text = Class439.smethod_0(-435306291);
 			textBox_27.Visible = false;
 			label_40.Visible = false;
+		}
+		label_37.Text = gclass57_0.method_3(Class439.smethod_0(-435298379));
+		if (comboBox_7.Text == "WS_BYBIT_USDT_PERPETUAL")
+		{
+			// Bybit's public stream needs no API key: this field chooses the server instead (BybitServers.cs): empty = Bybit,
+			// hyro = HyroTrader simulator, testnet, or a wss:// address.
+			textBox_24.Visible = true;
+			label_37.Visible = true;
+			label_37.Text = "Server";
 		}
 	}
 

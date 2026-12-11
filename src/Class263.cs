@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -94,10 +95,11 @@ internal sealed class Class263 : GInterface2
 		sessionQualifier_0 = sessionQualifier_1;
 	}
 
-	[SpecialName]
+	// Server: from the trade session's Passphrase field, which Bybit does not use (BybitServers.cs).
+	// Empty = Bybit live, "hyro" = HyroTrader simulator, "demo", "testnet", or a full https:// address.
 	public string imethod_2()
 	{
-		return Class439.smethod_0(-435392225);
+		return BybitServers.Rest(imethod_8());
 	}
 
 	[SpecialName]
@@ -372,11 +374,12 @@ internal sealed class Class263 : GInterface2
 		vmethod_0(bool_1: false);
 	}
 
-	[SpecialName]
+	// Request timestamp: PC clock corrected by the server clock measured at connect (BybitSyncClock); Bybit refuses
+	// a request more than 1 s ahead of its clock or older than the 5 s receive window.
 	public string imethod_12()
 	{
-		ulong_0 = (ulong)(DateTime.UtcNow - dateTime_0).TotalMilliseconds;
-		return ulong_0.ToString();
+		ulong_0 = (ulong)((DateTime.UtcNow - dateTime_0).TotalMilliseconds + (double)Interlocked.Read(ref bybitClockOffsetMs));
+		return ulong_0.ToString(CultureInfo.InvariantCulture);
 	}
 
 	[SpecialName]
@@ -642,6 +645,8 @@ internal sealed class Class263 : GInterface2
 		}
 	}
 
+	// Order status, polled every RefreshInterval ms of the trade session. Recent closed orders first (/v5/order/realtime
+	// openOnly=1), then the order history; an order found in neither is still working.
 	public void imethod_37()
 	{
 		string string_ = string.Empty;
@@ -654,47 +659,32 @@ internal sealed class Class263 : GInterface2
 			for (int i = 0; i < imethod_24().Count; i++)
 			{
 				FXOrder fXOrder = imethod_24()[i];
-				Dictionary<string, string> dictionary = new Dictionary<string, string>();
-				dictionary.Add(Class439.smethod_0(-435391562), Class439.smethod_0(-435391032));
-				dictionary.Add(Class439.smethod_0(-435409031), Class439.smethod_0(-435414084) + fXOrder.Symbol + Class439.smethod_0(-435414084));
-				dictionary.Add(Class439.smethod_0(-435416074), Class439.smethod_0(-435414084) + fXOrder.ExchangeOrderId + Class439.smethod_0(-435414084));
-				dictionary.Add(Class439.smethod_0(-435391598), Class439.smethod_0(-435416498));
-				string text = Class439.smethod_0(-435391635);
-				string string_2 = imethod_2() + text;
-				string_ = string.Empty;
-				HttpStatusCode httpStatusCode_ = HttpStatusCode.NotFound;
-				method_8(string_2, text, dictionary, Class439.smethod_0(-435411631), out string_, out httpStatusCode_);
-				if (httpStatusCode_ != HttpStatusCode.OK || !(string_ != Class439.smethod_0(-435411713)) || imethod_24().IndexOf(fXOrder) < 0)
+				JsonObject jsonObject2 = BybitFindOrder(fXOrder, out string_);
+				if (jsonObject2 == null || imethod_24().IndexOf(fXOrder) < 0)
 				{
 					continue;
 				}
-				JsonObject jsonObject = (JsonObject)JsonConvert.Import(string_);
-				if (jsonObject == null)
+				string text3 = BybitS(jsonObject2["orderStatus"]);
+				if (text3 == "New" || text3 == "PartiallyFilled" || text3 == "Untriggered" || text3 == "Created" || text3 == "Triggered" || text3.Length == 0)
 				{
 					continue;
 				}
-				string text2 = jsonObject[Class439.smethod_0(-435391670)].ToString();
-				jsonObject[Class439.smethod_0(-435391676)].ToString();
-				if (text2 != Class439.smethod_0(-435408758))
+				double result = BybitD(jsonObject2["cumExecQty"]);
+				double result2 = BybitD(jsonObject2["avgPrice"]);
+				if (text3 == "Filled")
 				{
+					fXOrder.FillPrice = result2;
+					double result3 = BybitD(jsonObject2["qty"]);
+					fXOrder.Volume = ((result > 0.0) ? result : result3);
+					fXOrder.FilledQty = fXOrder.Volume;
+					fXOrder.Status = ordStatus.FILLED;
+					imethod_43(string.Format("Order {0} was filled at price {1}, server response:{2}", fXOrder.ExchangeOrderId, fXOrder.FillPrice.ToString("0.#########", CultureInfo.InvariantCulture), string_));
+					gdelegate7_0?.Invoke(this, fXOrder);
+					method_3(i);
+					i = -1;
 					continue;
 				}
-				JsonArray jsonArray = (JsonArray)((JsonObject)jsonObject[Class439.smethod_0(-435413282)])[Class439.smethod_0(-435392404)];
-				if (jsonArray == null || jsonArray.Length == 0)
-				{
-					continue;
-				}
-				JsonObject jsonObject2 = (JsonObject)jsonArray[0];
-				string text3 = jsonObject2[Class439.smethod_0(-435391663)].ToString();
-				if (text3 == Class439.smethod_0(-435391705))
-				{
-					continue;
-				}
-				double result = 0.0;
-				double.TryParse(jsonObject2[Class439.smethod_0(-435391683)].ToString(), out result);
-				double result2 = 0.0;
-				double.TryParse(jsonObject2[Class439.smethod_0(-435415099)].ToString(), out result2);
-				if (text3 == Class439.smethod_0(-435391742) || text3 == Class439.smethod_0(-435391726))
+				if (text3 == "Cancelled" || text3 == "PartiallyFilledCanceled" || text3 == "Rejected" || text3 == "Deactivated")
 				{
 					if (result > fXOrder.FilledQty)
 					{
@@ -703,33 +693,35 @@ internal sealed class Class263 : GInterface2
 						fXOrder2.Volume = result - fXOrder.FilledQty;
 						fXOrder2.FillPrice = result2;
 						fXOrder.FilledQty = result;
-						imethod_43(string.Format(Class439.smethod_0(-435410993), fXOrder2.Volume.ToString(Class439.smethod_0(-435411092)), fXOrder.Volume.ToString(Class439.smethod_0(-435411092)), fXOrder.ExchangeOrderId, fXOrder2.FillPrice.ToString(Class439.smethod_0(-435411075)), (fXOrder.Volume - fXOrder.FilledQty).ToString(Class439.smethod_0(-435411092)), string_));
+						imethod_43(string.Format("Partial fill: {0} of {1} of order {2} was filled at {3} ({4} remains),Server response :{5}", fXOrder2.Volume.ToString("0.########", CultureInfo.InvariantCulture), fXOrder.Volume.ToString("0.########", CultureInfo.InvariantCulture), fXOrder.ExchangeOrderId, fXOrder2.FillPrice.ToString("0.########", CultureInfo.InvariantCulture), (fXOrder.Volume - fXOrder.FilledQty).ToString("0.########", CultureInfo.InvariantCulture), string_));
 						gdelegate7_0?.Invoke(this, fXOrder2);
 					}
-					imethod_43(string.Format(Class439.smethod_0(-435411292), fXOrder.ExchangeOrderId, string_));
-					fXOrder.Status = ordStatus.CANCELED;
+					if (result > 0.0)
+					{
+						// The filled part is what the strategy opens (as on cTrader FIX): it needs the fill price.
+						fXOrder.FillPrice = result2;
+					}
+					string reason = BybitS(jsonObject2["rejectReason"]);
+					if (result <= 0.0 && text3 != "Rejected" && (fXOrder.TimeInForce == ordTimeInForce.IOC || fXOrder.TimeInForce == ordTimeInForce.FOK))
+					{
+						// An IOC/FOK limit that found no price inside its limit: not an error (does not count towards MaxErrors).
+						fXOrder.Comment = "failed to fill any volume within the limit price (Bybit: " + reason + ")";
+					}
+					else if (reason.Length > 0 && reason != "EC_NoError")
+					{
+						fXOrder.Comment = "Bybit: " + reason;
+					}
+					fXOrder.Status = ((text3 == "Rejected" && result <= 0.0) ? ordStatus.REJECTED : ordStatus.CANCELED);
+					imethod_43(string.Format("Order {0} was {1} ({2} filled), server response:{3}", fXOrder.ExchangeOrderId, text3, result.ToString("0.########", CultureInfo.InvariantCulture), string_));
 					gdelegate7_0?.Invoke(this, fXOrder);
 					method_3(i);
-					i = 0;
-				}
-				if (text3 == Class439.smethod_0(-435419742))
-				{
-					fXOrder.FillPrice = result2;
-					double result3 = 0.0;
-					double.TryParse(jsonObject2[Class439.smethod_0(-435416692)].ToString(), out result3);
-					fXOrder.Volume = result3;
-					fXOrder.FilledQty = fXOrder.Volume;
-					fXOrder.Status = ordStatus.FILLED;
-					imethod_43(string.Format(Class439.smethod_0(-435411224), fXOrder.ExchangeOrderId, fXOrder.FillPrice.ToString(Class439.smethod_0(-435391748)), string_));
-					gdelegate7_0?.Invoke(this, fXOrder);
-					method_3(i);
-					i = 0;
+					i = -1;
 				}
 			}
 		}
 		catch (Exception ex)
 		{
-			imethod_43(Class439.smethod_0(-435391806) + ex.Message + Class439.smethod_0(-435391789) + string_);
+			imethod_43("Exception " + ex.Message + " on check order status, server response : " + string_);
 		}
 	}
 
@@ -745,85 +737,96 @@ internal sealed class Class263 : GInterface2
 
 	public bool imethod_33(FXOrder fxorder_0)
 	{
-		imethod_43(Class439.smethod_0(-435410590) + fxorder_0.ToString());
-		Dictionary<string, string> dictionary = new Dictionary<string, string>();
-		string text = Class439.smethod_0(-435391872);
-		string string_ = imethod_2() + text;
-		dictionary.Add(Class439.smethod_0(-435391562), Class439.smethod_0(-435391032));
-		string text2 = ((fxorder_0.Side == ordSide.SELL) ? Class439.smethod_0(-435419822) : Class439.smethod_0(-435419836));
-		dictionary.Add(Class439.smethod_0(-435391893), Class439.smethod_0(-435414084) + text2 + Class439.smethod_0(-435414084));
-		dictionary.Add(Class439.smethod_0(-435409031), Class439.smethod_0(-435414084) + fxorder_0.Symbol + Class439.smethod_0(-435414084));
+		imethod_43("Sending order " + fxorder_0.ToString());
+		string text = "/v5/order/create";
+		string text2 = ((fxorder_0.Side == ordSide.SELL) ? "Sell" : "Buy");
 		if (fxorder_0.ClientOrderId == string.Empty)
 		{
 			fxorder_0.ClientOrderId = Environment.TickCount.ToString();
 		}
-		string text3 = Class439.smethod_0(-435419863);
-		string text4 = fxorder_0.RequestedPrice.ToString(Class439.smethod_0(-435410750));
-		double volume = fxorder_0.Volume;
-		string text5 = Class439.smethod_0(-435410628);
+		string text3 = "Market";
+		string text5 = "GTC";
 		if (fxorder_0.Type == ordType.LIMIT)
 		{
-			text3 = Class439.smethod_0(-435419889);
-			text4 = fxorder_0.LimitPrice.ToString(Class439.smethod_0(-435410750));
+			text3 = "Limit";
 			text5 = fxorder_0.TimeInForce.ToString();
-		}
-		dictionary.Add(Class439.smethod_0(-435391881), Class439.smethod_0(-435414084) + text3 + Class439.smethod_0(-435414084));
-		dictionary.Add(Class439.smethod_0(-435416692), Class439.smethod_0(-435414084) + volume.ToString(Class439.smethod_0(-435410750)) + Class439.smethod_0(-435414084));
-		dictionary.Add(Class439.smethod_0(-435391929), Class439.smethod_0(-435414084) + text5 + Class439.smethod_0(-435414084));
-		if (fxorder_0.Closing)
-		{
-			dictionary.Add(Class439.smethod_0(-435391915), Class439.smethod_0(-435391942));
-			dictionary.Add(Class439.smethod_0(-435391951), (fxorder_0.Side == ordSide.SELL) ? Class439.smethod_0(-435416498) : Class439.smethod_0(-435416458));
-		}
-		else
-		{
-			dictionary.Add(Class439.smethod_0(-435391915), Class439.smethod_0(-435413510));
-			dictionary.Add(Class439.smethod_0(-435391951), (fxorder_0.Side == ordSide.SELL) ? Class439.smethod_0(-435416458) : Class439.smethod_0(-435416498));
-		}
-		dictionary.Add(Class439.smethod_0(-435391993), Class439.smethod_0(-435413510));
-		if (fxorder_0.Type == ordType.LIMIT)
-		{
-			dictionary.Add(Class439.smethod_0(-435410972), Class439.smethod_0(-435414084) + text4 + Class439.smethod_0(-435414084));
-		}
-		imethod_43(Class439.smethod_0(-435410888) + string.Join(Environment.NewLine, dictionary));
-		method_8(string_, text, dictionary, Class439.smethod_0(-435412042), out var string_2, out var httpStatusCode_);
-		if (httpStatusCode_ == HttpStatusCode.OK && string_2 != Class439.smethod_0(-435411713))
-		{
-			imethod_43(Class439.smethod_0(-435409596) + string_2);
-			try
+			if (text5 != "IOC" && text5 != "FOK" && text5 != "GTC")
 			{
-				JsonObject jsonObject = (JsonObject)JsonConvert.Import(string_2);
-				string text6 = jsonObject[Class439.smethod_0(-435391670)].ToString();
-				string text7 = jsonObject[Class439.smethod_0(-435391676)].ToString();
-				if (text6 == Class439.smethod_0(-435408758) && text7 == Class439.smethod_0(-435391000))
+				text5 = "GTC";
+			}
+		}
+		// The position index depends on the account's position mode: 0 in one-way mode (Bybit's default), 1 = long side /
+		// 2 = short side in hedge mode. While the mode is unknown the order goes out for one-way mode; when Bybit answers
+		// that the index does not match the mode, the mode is switched and the order sent once more (a refused order was
+		// not placed, so this cannot open twice).
+		bool retried = false;
+		while (true)
+		{
+			int positionIdx = 0;
+			if (bybitPositionMode == 3)
+			{
+				positionIdx = (fxorder_0.Closing ? ((fxorder_0.Side == ordSide.SELL) ? 1 : 2) : ((fxorder_0.Side == ordSide.SELL) ? 2 : 1));
+			}
+			Dictionary<string, string> dictionary = new Dictionary<string, string>();
+			dictionary.Add("category", "\"linear\"");
+			dictionary.Add("side", "\"" + text2 + "\"");
+			dictionary.Add("symbol", "\"" + fxorder_0.Symbol + "\"");
+			dictionary.Add("orderType", "\"" + text3 + "\"");
+			dictionary.Add("qty", "\"" + BybitNum(fxorder_0.Volume) + "\"");
+			dictionary.Add("timeInForce", "\"" + text5 + "\"");
+			dictionary.Add("reduceOnly", fxorder_0.Closing ? "true" : "false");
+			dictionary.Add("positionIdx", positionIdx.ToString(CultureInfo.InvariantCulture));
+			dictionary.Add("closeOnTrigger", "false");
+			// Client order id: the HyroTrader simulator refuses orders without one (Bybit itself accepts them). Letters,
+			// digits, - and _, at most 36 characters, unique per request (a fresh one for the hedge-mode retry).
+			dictionary.Add("orderLinkId", "\"" + BybitLinkId(fxorder_0.ClientOrderId) + "\"");
+			if (fxorder_0.Type == ordType.LIMIT)
+			{
+				dictionary.Add("price", "\"" + BybitNum(fxorder_0.LimitPrice) + "\"");
+			}
+			imethod_43("Order request parameters: " + string.Join(Environment.NewLine, dictionary));
+			method_8(imethod_2() + text, text, dictionary, "POST", out var string_2, out var httpStatusCode_);
+			JsonObject jsonObject = BybitParse(string_2);
+			string retCode = BybitS(jsonObject?["retCode"]);
+			string retMsg = BybitS(jsonObject?["retMsg"]);
+			if (httpStatusCode_ == HttpStatusCode.OK && retCode == "0")
+			{
+				imethod_43("Order request response: " + string_2);
+				try
 				{
-					JsonObject jsonObject2 = (JsonObject)jsonObject[Class439.smethod_0(-435413282)];
-					fxorder_0.ExchangeOrderId = jsonObject2[Class439.smethod_0(-435416074)].ToString();
-					imethod_43(string.Format(Class439.smethod_0(-435409603), fxorder_0.ExchangeOrderId));
+					JsonObject jsonObject2 = (JsonObject)jsonObject["result"];
+					fxorder_0.ExchangeOrderId = jsonObject2["orderId"].ToString();
+					imethod_43(string.Format("Order {0} was accepted", fxorder_0.ExchangeOrderId));
+					if (bybitPositionMode < 0)
+					{
+						bybitPositionMode = ((positionIdx == 0) ? 0 : 3);
+					}
 					fxorder_0.Status = ordStatus.OPENED;
 					gdelegate7_0?.Invoke(this, fxorder_0);
 					imethod_24().Add(new FXOrder(fxorder_0));
 					return true;
 				}
-				fxorder_0.Comment = text7;
-				fxorder_0.Status = ordStatus.REJECTED;
-				gdelegate7_0?.Invoke(this, fxorder_0);
-				imethod_43(string.Format(Class439.smethod_0(-435416128), text7));
-				return false;
+				catch (Exception ex)
+				{
+					imethod_43("Exception on order execution result parsing: " + ex.Message + ", server response: " + string_2);
+					fxorder_0.Status = ordStatus.REJECTED;
+					gdelegate7_0?.Invoke(this, fxorder_0);
+					return false;
+				}
 			}
-			catch (Exception ex)
+			if (!retried && retMsg.IndexOf("position idx", StringComparison.OrdinalIgnoreCase) >= 0)
 			{
-				imethod_43(Class439.smethod_0(-435410009) + ex.StackTrace);
-				fxorder_0.Status = ordStatus.REJECTED;
-				gdelegate7_0?.Invoke(this, fxorder_0);
-				return false;
+				retried = true;
+				bybitPositionMode = ((positionIdx == 0) ? 3 : 0);
+				imethod_43("Bybit: " + retMsg + ". The account is in " + ((bybitPositionMode == 3) ? "hedge" : "one-way") + " mode: sending the order again for that mode");
+				continue;
 			}
+			fxorder_0.Comment = ((retMsg.Length > 0) ? retMsg : string_2);
+			fxorder_0.Status = ordStatus.REJECTED;
+			gdelegate7_0?.Invoke(this, fxorder_0);
+			imethod_43(string.Format("Order sending error {0} (retCode {1}), server response: {2}", httpStatusCode_.ToString(), retCode, string_2));
+			return false;
 		}
-		fxorder_0.Comment = string_2;
-		fxorder_0.Status = ordStatus.REJECTED;
-		gdelegate7_0?.Invoke(this, fxorder_0);
-		imethod_43(string.Format(Class439.smethod_0(-435410069), httpStatusCode_.ToString(), string_2));
-		return false;
 	}
 
 	public bool imethod_34(FXOrder fxorder_0)
@@ -862,56 +865,69 @@ internal sealed class Class263 : GInterface2
 		return false;
 	}
 
+	// Balances per coin (unified account; the old /v2 wallet endpoint no longer exists).
 	public void imethod_38(List<string> list_2, Dictionary<string, string> dictionary_0)
 	{
-		string string_ = imethod_2() + Class439.smethod_0(-435391013);
-		Dictionary<string, string> dictionary_ = new Dictionary<string, string>();
-		method_8(string_, string.Empty, dictionary_, Class439.smethod_0(-435411631), out var string_2, out var httpStatusCode_);
-		if (httpStatusCode_ != HttpStatusCode.OK || !(string_2 != Class439.smethod_0(-435411713)))
+		JsonObject account = BybitWallet(out string string_2);
+		if (account == null)
 		{
 			return;
 		}
-		JsonObject jsonObject = (JsonObject)((JsonObject)JsonConvert.Import(string_2))[Class439.smethod_0(-435413282)];
 		try
 		{
-			List<string> list = new List<string>();
-			jsonObject.ListNames(list);
-			for (int i = 0; i < list.Count; i++)
+			JsonArray coins = account["coin"] as JsonArray;
+			if (coins == null)
 			{
-				double num = double.Parse(((JsonObject)jsonObject[list[i]])[Class439.smethod_0(-435391048)].ToString());
-				if (num > 0.0)
+				return;
+			}
+			for (int i = 0; i < coins.Length; i++)
+			{
+				JsonObject coin = coins[i] as JsonObject;
+				if (coin == null)
 				{
-					dictionary_0.Add(list[i], num.ToString());
+					continue;
+				}
+				string name = BybitS(coin["coin"]);
+				double num = BybitD(coin["walletBalance"]);
+				if (name.Length > 0 && num > 0.0 && !dictionary_0.ContainsKey(name))
+				{
+					dictionary_0.Add(name, num.ToString(CultureInfo.InvariantCulture));
 				}
 			}
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			imethod_43("Balance parsing error: " + ex.Message + ", server response: " + string_2);
 		}
 	}
 
+	// Open positions (USDT perpetuals); the old code asked a BitMEX endpoint.
 	public bool imethod_39(List<GClass74> list_2, List<string> list_3)
 	{
-		string string_ = imethod_2() + Class439.smethod_0(-435420105);
-		method_8(string_, Class439.smethod_0(-435420105), null, Class439.smethod_0(-435411631), out var string_2, out var httpStatusCode_);
-		if (httpStatusCode_ == HttpStatusCode.OK && string_2 != Class439.smethod_0(-435411713))
+		JsonArray list = BybitPositions(out string string_2);
+		if (list == null)
 		{
-			JsonArray jsonArray = (JsonArray)JsonConvert.Import(string_2);
-			for (int i = 0; i < jsonArray.Length; i++)
-			{
-				JsonObject jsonObject = (JsonObject)jsonArray[i];
-				GClass74 gClass = new GClass74();
-				gClass.method_3(jsonObject[Class439.smethod_0(-435410251)].ToString().ToUpper());
-				gClass.method_5(double.Parse(jsonObject[Class439.smethod_0(-435420130)].ToString()));
-				gClass.method_25(double.Parse(jsonObject[Class439.smethod_0(-435419154)].ToString()) / 100000000.0);
-				if (Math.Abs(gClass.method_4()) > 1E-05)
-				{
-					list_2.Add(gClass);
-				}
-			}
-			return true;
+			return false;
 		}
-		return false;
+		for (int i = 0; i < list.Length; i++)
+		{
+			JsonObject jsonObject = list[i] as JsonObject;
+			if (jsonObject == null)
+			{
+				continue;
+			}
+			double size = BybitD(jsonObject["size"]);
+			if (Math.Abs(size) <= 1E-12)
+			{
+				continue;
+			}
+			GClass74 gClass = new GClass74();
+			gClass.method_3(BybitS(jsonObject["symbol"]).ToUpperInvariant());
+			gClass.method_5((BybitS(jsonObject["side"]) == "Sell") ? (0.0 - size) : size);
+			gClass.method_25(BybitD(jsonObject["unrealisedPnl"]));
+			list_2.Add(gClass);
+		}
+		return true;
 	}
 
 	public string imethod_41(string string_4)
@@ -955,8 +971,214 @@ internal sealed class Class263 : GInterface2
 		return string.Empty;
 	}
 
+	// Called once when the trade session connects: server clock, keys, position mode. Refused keys keep the session
+	// disconnected (with the reason in its log); any other problem is logged and the session goes on.
 	public bool imethod_40()
 	{
+		string server = imethod_2();
+		imethod_43("Server: " + server + (BybitServers.Rest(string.Empty) == server ? " (Bybit live; put hyro, demo, testnet or an https:// address in Passphrase for another server)" : string.Empty));
+		BybitSyncClock(server);
+		JsonObject account = BybitWallet(out string string_2);
+		if (account == null)
+		{
+			JsonObject reply = BybitParse(string_2);
+			string retCode = BybitS(reply?["retCode"]);
+			imethod_43("Login check failed: " + (string.IsNullOrEmpty(string_2) ? "no answer" : string_2));
+			if (retCode == "10003" || retCode == "10004" || retCode == "10005" || retCode == "10007" || retCode == "10010" || retCode == "33004")
+			{
+				imethod_43("The API key or secret was refused (retCode " + retCode + "): check them in the session window. Trade session stays disconnected.");
+				return false;
+			}
+			return true;
+		}
+		imethod_43("Logged in. Wallet balance " + BybitS(account["totalWalletBalance"]) + ", equity " + BybitS(account["totalEquity"]) + " (" + BybitS(account["accountType"]) + ")");
+		BybitDetectPositionMode();
 		return true;
+	}
+
+	// ---------------------------------------------------------------- Bybit V5 helpers (HyroTrader patch)
+
+	private long bybitClockOffsetMs;
+
+	// Bybit position mode: -1 = not known yet, 0 = one-way, 3 = hedge mode.
+	private volatile int bybitPositionMode = -1;
+
+	private static int bybitLinkSeq = Environment.TickCount & 0xFFFFF;
+
+	private static string BybitLinkId(string clientOrderId)
+	{
+		StringBuilder sb = new StringBuilder("daas");
+		foreach (char ch in clientOrderId ?? string.Empty)
+		{
+			if (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_')
+			{
+				sb.Append(ch);
+			}
+		}
+		if (sb.Length > 26)
+		{
+			sb.Length = 26;
+		}
+		sb.Append('_').Append(Interlocked.Increment(ref bybitLinkSeq).ToString(CultureInfo.InvariantCulture));
+		return (sb.Length > 36) ? sb.ToString(0, 36) : sb.ToString();
+	}
+
+	private static string BybitNum(double v)
+	{
+		return v.ToString("0.##########", CultureInfo.InvariantCulture);
+	}
+
+	private static string BybitS(object o)
+	{
+		return (o == null) ? string.Empty : o.ToString();
+	}
+
+	private static double BybitD(object o)
+	{
+		double.TryParse(BybitS(o), NumberStyles.Float, CultureInfo.InvariantCulture, out var v);
+		return v;
+	}
+
+	private static JsonObject BybitParse(string text)
+	{
+		try
+		{
+			return (string.IsNullOrEmpty(text) || text[0] != '{') ? null : (JsonConvert.Import(text) as JsonObject);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	// Signed GET; null unless Bybit answered retCode 0. reply = the raw answer.
+	private JsonObject BybitGet(string path, Dictionary<string, string> query, out string reply)
+	{
+		method_8(imethod_2() + path, path, query, "GET", out reply, out var code);
+		JsonObject r = BybitParse(reply);
+		if (code != HttpStatusCode.OK || r == null || BybitS(r["retCode"]) != "0")
+		{
+			return null;
+		}
+		return r["result"] as JsonObject;
+	}
+
+	// Server time minus PC time, from /v5/market/time (round trip halved).
+	private void BybitSyncClock(string server)
+	{
+		try
+		{
+			long before = BybitNowMs();
+			HttpWebRequest req = (HttpWebRequest)WebRequest.Create(server + "/v5/market/time");
+			req.Method = "GET";
+			req.Proxy = null;
+			req.Timeout = 10000;
+			string text;
+			using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+			using (StreamReader rd = new StreamReader(resp.GetResponseStream()))
+			{
+				text = rd.ReadToEnd();
+			}
+			long after = BybitNowMs();
+			JsonObject r = BybitParse(text);
+			long serverMs = (long)BybitD(r?["time"]);
+			if (serverMs <= 0)
+			{
+				JsonObject res = r?["result"] as JsonObject;
+				serverMs = (long)(BybitD(res?["timeSecond"]) * 1000.0);
+			}
+			if (serverMs <= 0)
+			{
+				imethod_43("Server time not readable: " + text);
+				return;
+			}
+			long offset = serverMs - (before + after) / 2;
+			Interlocked.Exchange(ref bybitClockOffsetMs, offset);
+			imethod_43("Server clock " + ((offset >= 0) ? "+" : string.Empty) + offset + " ms vs this PC (round trip " + (after - before) + " ms)" + ((Math.Abs(offset) > 1000) ? ": the PC clock is off, request times are corrected" : string.Empty));
+		}
+		catch (Exception ex)
+		{
+			imethod_43("Server time request failed: " + ex.Message);
+		}
+	}
+
+	private static long BybitNowMs()
+	{
+		return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+	}
+
+	// The unified account (balance, equity, coins), or null.
+	private JsonObject BybitWallet(out string reply)
+	{
+		Dictionary<string, string> q = new Dictionary<string, string>();
+		q.Add("accountType", "\"UNIFIED\"");
+		JsonObject result = BybitGet("/v5/account/wallet-balance", q, out reply);
+		JsonArray list = result?["list"] as JsonArray;
+		return (list != null && list.Length > 0) ? (list[0] as JsonObject) : null;
+	}
+
+	private JsonArray BybitPositions(out string reply)
+	{
+		Dictionary<string, string> q = new Dictionary<string, string>();
+		q.Add("category", "\"linear\"");
+		q.Add("settleCoin", "\"USDT\"");
+		q.Add("limit", "200");
+		JsonObject result = BybitGet("/v5/position/list", q, out reply);
+		return result?["list"] as JsonArray;
+	}
+
+	// Position mode from the open positions (positionIdx 1/2 = hedge, 0 = one-way). Without open positions it stays
+	// unknown and the first order settles it.
+	private void BybitDetectPositionMode()
+	{
+		JsonArray list = BybitPositions(out string reply);
+		if (list == null)
+		{
+			imethod_43("Positions not readable: " + reply);
+			return;
+		}
+		int mode = -1;
+		for (int i = 0; i < list.Length; i++)
+		{
+			string idx = BybitS((list[i] as JsonObject)?["positionIdx"]);
+			if (idx == "1" || idx == "2")
+			{
+				mode = 3;
+			}
+			else if (idx == "0" && mode < 0)
+			{
+				mode = 0;
+			}
+		}
+		if (mode >= 0)
+		{
+			bybitPositionMode = mode;
+		}
+		imethod_43("Position mode: " + ((mode == 3) ? "hedge" : ((mode == 0) ? "one-way" : "not known yet (no open positions): orders go out for one-way mode and switch if Bybit answers otherwise")) + ", " + list.Length + " open position(s)");
+	}
+
+	// The order's current state: recent closed orders, then the order history. null = not found (still working) or error.
+	private JsonObject BybitFindOrder(FXOrder order, out string reply)
+	{
+		Dictionary<string, string> q = new Dictionary<string, string>();
+		q.Add("category", "\"linear\"");
+		q.Add("symbol", "\"" + order.Symbol + "\"");
+		q.Add("orderId", "\"" + order.ExchangeOrderId + "\"");
+		q.Add("openOnly", "1");
+		JsonObject result = BybitGet("/v5/order/realtime", q, out reply);
+		JsonArray list = result?["list"] as JsonArray;
+		if (list != null && list.Length > 0)
+		{
+			return list[0] as JsonObject;
+		}
+		q.Remove("openOnly");
+		result = BybitGet("/v5/order/history", q, out string reply2);
+		list = result?["list"] as JsonArray;
+		if (list != null && list.Length > 0)
+		{
+			reply = reply2;
+			return list[0] as JsonObject;
+		}
+		return null;
 	}
 }
