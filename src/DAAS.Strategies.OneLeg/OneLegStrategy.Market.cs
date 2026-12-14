@@ -43,6 +43,13 @@ public partial class OneLegStrategy
 
 	private const int SlowSilenceSec = 60;
 
+	// Price gaps: a short gap is logged at most once every SilenceReportSec per instrument and source; the
+	// gaps in between are counted and written as one summary line (a feed that pauses every minute used to
+	// write two lines a minute and bury the rest of the log). A gap that lasts LongSilenceSec is always logged.
+	private const int SilenceReportSec = 900;
+
+	private const int LongSilenceSec = 300;
+
 	private const int SkipLogSec = 60;
 
 	private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -680,8 +687,8 @@ public partial class OneLegStrategy
 				continue;
 			}
 			InstrumentMarket m = ins.Market;
-			m.FastSilent = false;
-			m.SlowSilent = false;
+			m.FastWatch = new SilenceWatch();
+			m.SlowWatch = new SilenceWatch();
 			m.NewsKnown = false;
 			m.NewsKey = null;
 			m.LoggedDiff = -1.0;
@@ -821,8 +828,8 @@ public partial class OneLegStrategy
 				continue;
 			}
 			InstrumentMarket m = ins.Market;
-			WatchSilence(ins, fastUp, m.LastFastTick, FastSilenceSec, ref m.FastSilent, "fast feed " + FastSessionName, "No new entries on it until they come back (signals need fast prices).");
-			WatchSilence(ins, slowUp, ins.lastTickReceiveTime, SlowSilenceSec, ref m.SlowSilent, "trade account " + SlowSessionName, (MaxDelay > 0 && MaxDelay <= SlowSilenceSec * 1000) ? ("No new entries on it until they come back (MaxDelay " + MaxDelay + " ms); open orders are managed on the last price.") : ("MaxDelay is " + ((MaxDelay > 0) ? (MaxDelay + " ms") : "off") + ", so signals still compare against this old price; open orders are managed on it."));
+			WatchSilence(ins, fastUp, m.LastFastTick, FastSilenceSec, m.FastWatch, "fast feed " + FastSessionName, "No new entries on it until they come back (signals need fast prices).");
+			WatchSilence(ins, slowUp, ins.lastTickReceiveTime, SlowSilenceSec, m.SlowWatch, "trade account " + SlowSessionName, (MaxDelay > 0 && MaxDelay <= SlowSilenceSec * 1000) ? ("No new entries on it until they come back (MaxDelay " + MaxDelay + " ms); open orders are managed on the last price.") : ("MaxDelay is " + ((MaxDelay > 0) ? (MaxDelay + " ms") : "off") + ", so signals still compare against this old price; open orders are managed on it."));
 			if (UseNewsFilter)
 			{
 				WatchNews(ins, m);
@@ -900,24 +907,62 @@ public partial class OneLegStrategy
 	}
 
 	// Prices of an instrument that stop while the session says it is connected.
-	private void WatchSilence(TInstrument ins, bool connected, DateTime lastTick, int limitSec, ref bool silent, string source, string effect)
+	private void WatchSilence(TInstrument ins, bool connected, DateTime lastTick, int limitSec, SilenceWatch w, string source, string effect)
 	{
 		DateTime now = DateTime.Now;
-		DateTime since = (lastTick == DateTime.MinValue || lastTick < marketStartTime) ? marketStartTime : lastTick;
+		bool noneSinceStart = lastTick == DateTime.MinValue || lastTick < marketStartTime;
+		DateTime since = noneSinceStart ? marketStartTime : lastTick;
 		double age = (now - since).TotalSeconds;
-		if (!silent)
+		if (!w.Silent)
 		{
 			if (connected && age >= limitSec)
 			{
-				silent = true;
-				WriteLog("Prices: no price for " + ins.Name + " from the " + source + " for " + DurationText(now - since) + ((lastTick == DateTime.MinValue || lastTick < marketStartTime) ? " (none since the start: check the symbol / mapping, or the market is closed)" : string.Empty) + " although it is connected. " + effect);
+				w.Silent = true;
+				w.GapStart = since;
+				w.Reported = w.LastReport == DateTime.MinValue || (now - w.LastReport).TotalSeconds >= SilenceReportSec;
+				if (w.Reported)
+				{
+					w.LastReport = now;
+					WriteLog("Prices: no price for " + ins.Name + " from the " + source + " for " + DurationText(now - since) + (noneSinceStart ? " (none since the start: check the symbol / mapping, or the market is closed)" : string.Empty) + " although it is connected. " + effect);
+				}
 			}
-			return;
 		}
-		if (lastTick != DateTime.MinValue && lastTick >= marketStartTime && age < limitSec)
+		else if (!noneSinceStart && age < limitSec)
 		{
-			silent = false;
-			WriteLog("Prices: " + ins.Name + " prices from the " + source + " are back.");
+			w.Silent = false;
+			TimeSpan gap = lastTick - w.GapStart;
+			if (w.Reported)
+			{
+				WriteLog("Prices: " + ins.Name + " prices from the " + source + " are back. Gap: " + DurationText(gap) + ".");
+			}
+			else
+			{
+				if (w.Unreported == 0)
+				{
+					w.SummaryFrom = w.GapStart;
+				}
+				w.Unreported++;
+				w.Total += gap;
+				if (gap > w.Longest)
+				{
+					w.Longest = gap;
+				}
+			}
+		}
+		// A gap not logged because of the interval, but long enough to be a real outage: logged now.
+		if (w.Silent && !w.Reported && age >= LongSilenceSec)
+		{
+			w.Reported = true;
+			w.LastReport = now;
+			WriteLog("Prices: no price for " + ins.Name + " from the " + source + " for " + DurationText(now - since) + " although it is connected. " + effect);
+		}
+		if (!w.Silent && w.Unreported > 0 && (now - w.LastReport).TotalSeconds >= SilenceReportSec)
+		{
+			WriteLog("Prices: " + ins.Name + " from the " + source + ": " + w.Unreported + " more gap" + ((w.Unreported == 1) ? string.Empty : "s") + " over " + limitSec + " s since " + w.SummaryFrom.ToString("HH:mm", Inv) + ", longest " + DurationText(w.Longest) + ", " + DurationText(w.Total) + " in total (not logged one by one).");
+			w.LastReport = now;
+			w.Unreported = 0;
+			w.Longest = TimeSpan.Zero;
+			w.Total = TimeSpan.Zero;
 		}
 	}
 
@@ -1154,9 +1199,9 @@ public sealed class InstrumentMarket
 
 	public double FastAsk;
 
-	public bool FastSilent;
+	public SilenceWatch FastWatch = new SilenceWatch();
 
-	public bool SlowSilent;
+	public SilenceWatch SlowWatch = new SilenceWatch();
 
 	public MarketCandles.TrendState LoggedTrend = MarketCandles.TrendState.WarmingUp;
 
@@ -1181,4 +1226,24 @@ public sealed class InstrumentMarket
 	public int ConfSwing = -1;
 
 	public double ConfStrength = -1.0;
+}
+
+// Price gap state of one instrument and one source (fast feed or trade account), for OneLegStrategy.WatchSilence.
+public sealed class SilenceWatch
+{
+	public bool Silent;
+
+	public bool Reported;
+
+	public DateTime GapStart;
+
+	public DateTime LastReport = DateTime.MinValue;
+
+	public int Unreported;
+
+	public DateTime SummaryFrom;
+
+	public TimeSpan Longest;
+
+	public TimeSpan Total;
 }
