@@ -273,9 +273,15 @@ public partial class OneLegStrategy
 					continue;
 				}
 				FXOrder sent = lstOrdersSent.LastOrDefault((FXOrder o) => o != null && o.ClientOrderId == id);
-				if (!busySince.TryGetValue(instrument, out DateTime since))
+				// The time the request was sent; without a matching sent order, when the instrument was first seen busy.
+				DateTime since;
+				if (sent != null)
 				{
-					since = sent?.TimeSent ?? DateTime.Now;
+					since = sent.TimeSent;
+				}
+				else if (!busySince.TryGetValue(instrument, out since))
+				{
+					since = DateTime.Now;
 					busySince[instrument] = since;
 				}
 				if ((DateTime.Now - since).TotalSeconds < SentOrderTimeoutSeconds)

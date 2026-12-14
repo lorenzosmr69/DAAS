@@ -65,6 +65,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'tests/oneleg-market failed' }
           dotnet run --project tests/oneleg-partials -c Release
           if ($LASTEXITCODE -ne 0) { throw 'tests/oneleg-partials failed' }
+          dotnet run --project tests/oneleg-orders -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'tests/oneleg-orders failed' }
           foreach ($t in @('binance-fix', 'dxtrade')) {
             dotnet build "tests/$t" -c Release -o "$tmp/$t"
             if ($LASTEXITCODE -ne 0) { throw "tests/$t did not build" }
