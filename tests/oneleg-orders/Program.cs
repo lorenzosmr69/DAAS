@@ -313,6 +313,115 @@ static class P
 			Check(r.Count("Prices: no price for EURUSD from the trade account Broker") == 1, "the trade account (e.g. ACY) has its own counter: its first gap is logged");
 		}
 
+		Console.WriteLine("9) close refused because the position is gone (closed by hand, stop out, broker SL)");
+		{
+			var r = Make();
+			var o = OpenOne(r);
+			o.HiddenStopLoss = 1.10010;
+			r.SlowT.Calls.Clear();
+			SlowTick(r);
+			r.S.ProcessOrder(r.S.SlowSession, Reject(o.ClientOrderId, "POSITION_NOT_EXISTS", "501"));
+			Check(r.S.lstOpenedOrders.Count == 0 && !r.Ins.ProcessingOrder, "order removed from management, instrument free");
+			Check(r.Last("ERROR: position #501").Contains("position #501 [EURUSD] removed externally, order removed (broker answer: POSITION_NOT_EXISTS)"), "log: " + r.Last("ERROR: position #501"));
+			Check(r.S.errorCounter == 1 && r.S.ErrorCounter == 0 && r.S.enabled, "Errors column 1, not counted towards MaxErrors");
+			Thread.Sleep(1100);
+			SlowTick(r);
+			Check(r.SlowT.Calls.Count == 1, "no more close attempts (it used to retry forever)");
+			Signal(r, 40);
+			Check(r.SlowT.Calls.Count == 2 && r.SlowT.Calls[1].StartsWith("open"), "the instrument opens again on the next signal");
+		}
+
+		Console.WriteLine("10) MinSpreadSlow below 0 right after Start (no trade account price yet)");
+		{
+			var r = Make();
+			r.Ins.MinSpreadSlow = -5;
+			r.Ins.spreads.Clear();
+			bool threw = false;
+			try { Signal(r, 40); } catch (Exception) { threw = true; }
+			Check(!threw && r.SlowT.Calls.Count == 0, "no exception (it threw: signal lost, or the strategy stopped with an MT5 fast feed), no entry");
+			Check(r.Has("not opened: the average slow spread is not known yet"), "log: " + r.Last("not opened"));
+			r.Ins.spreads.AddRecord(2);
+			Signal(r, 40);
+			Check(r.SlowT.Calls.Count == 1, "with the first trade account price it opens");
+		}
+
+		Console.WriteLine("11) a filter stops a signal over DiffToOpen: the log says which one");
+		{
+			var r = Make();
+			r.Ins.MaxSpreadFast = 1;
+			Signal(r, 40);
+			Signal(r, 40);
+			Check(r.SlowT.Calls.Count == 0 && r.Count("not opened: fast spread 2 at or above MaxSpreadFast 1") == 1, "MaxSpreadFast: one line a minute, not one per quote: " + r.Last("not opened"));
+			var q = Make();
+			q.Ins.MaxSpreadFast = 1;
+			Signal(q, 20);
+			Check(!q.Has("not opened"), "no line when the difference is under DiffToOpen (no signal)");
+			var d = Make();
+			d.S.MaxDelay = 1000;
+			d.Ins.lastTickReceiveTime = DateTime.Now.AddSeconds(-5);
+			Signal(d, 40);
+			Check(d.SlowT.Calls.Count == 0 && d.Last("not opened").Contains("the trade account price is 5") && d.Last("not opened").Contains("(MaxDelay 1000 ms)"), "MaxDelay: " + d.Last("not opened"));
+			var e = Make();
+			e.S.enabled = false;
+			Signal(e, 40);
+			Check(e.Has("not opened: trading is switched off for this strategy"), "strategy unticked: " + e.Last("not opened"));
+			var p = Make();
+			p.Ins.OffsetCalc = true;
+			Signal(p, 40);
+			Check(p.Has("not opened: the offset is not calculated yet"), "offset not ready: " + p.Last("not opened"));
+			var t = Make();
+			t.S.TradePause = 30;
+			t.S.orderLastSentTime = DateTime.Now.AddSeconds(-5);
+			Signal(t, 40);
+			Check(t.Last("not opened").Contains("TradePause 30 s: last order 5 s ago"), "TradePause: " + t.Last("not opened"));
+		}
+
+		Console.WriteLine("12) open orders saved as soon as the list changes (not only every 5 minutes)");
+		{
+			const string key = "Software\\DAAS_orders_test\\S";
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_orders_test", false); } catch { }
+			var r = Make();
+			typeof(OneLegStrategy).GetField("registryKey", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(r.S, key);
+			OpenOne(r);
+			Call(r.S, "SaveOrdersIfChanged");
+			Func<int> saved = () => { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key + "\\Orders")) { return (k == null) ? -1 : k.GetSubKeyNames().Length; } };
+			Check(saved() == 1, "after the open: 1 order in the registry");
+			r.S.lstOpenedOrders.Clear();
+			Call(r.S, "SaveOrdersIfChanged");
+			Check(saved() <= 0, "after the close: none (the Orders key is emptied or removed, as the periodic save does)");
+			try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("Software\\DAAS_orders_test", false); } catch { }
+		}
+
+		Console.WriteLine("13) trade account and fast feed quotes at the same time");
+		{
+			var r = Make();
+			r.Ins.MinSpreadSlow = -1;
+			r.Ins.OffsetCalc = true;
+			r.Ins.DiffToOpen = 1E9; // no entries: only the shared lists are exercised
+			int errors = 0;
+			DateTime until = DateTime.Now.AddMilliseconds(400);
+			var slow = new Thread(() =>
+			{
+				int i = 0;
+				while (DateTime.Now < until)
+				{
+					double b = 1.10000 + (i++ % 7) * 0.00001;
+					try { Call(r.S, "method_2", new GClass47(1, "EURUSD", 1, 5) { double_4 = b, double_5 = b + 0.00002 }); } catch (Exception) { Interlocked.Increment(ref errors); }
+				}
+			});
+			var fast = new Thread(() =>
+			{
+				int i = 0;
+				while (DateTime.Now < until)
+				{
+					double b = 1.10001 + (i++ % 5) * 0.00001;
+					try { r.S.OnFastNewQuote(new GClass47(1, "EURUSD", 1, 5) { double_4 = b, double_5 = b + 0.00002 }); } catch (Exception) { Interlocked.Increment(ref errors); }
+				}
+			});
+			slow.Start(); fast.Start(); slow.Join(); fast.Join();
+			Check(errors == 0, "no exception from either handler (" + errors + ")");
+		}
+
 		Console.WriteLine(fails == 0 ? "ALL PASSED" : (fails + " FAILED"));
 		Environment.Exit(fails == 0 ? 0 : 1);
 	}

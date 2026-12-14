@@ -132,6 +132,16 @@ public partial class OneLegStrategy
 		}
 	}
 
+	// The broker says the position does not exist any more: closed outside DAAS (by hand, stop out, the
+	// broker's own SL) or while DAAS was off.
+	private static readonly string[] PositionGoneParts = new string[] { "NOT_EXISTS", "NOT EXIST", "NOT_FOUND", "NOT FOUND", "NO SUCH POSITION", "INVALID_TICKET", "INVALID TICKET", "UNKNOWN POSITION", "ALREADY CLOSED" };
+
+	private static bool IsPositionGone(string comment)
+	{
+		string c = (comment ?? string.Empty).ToUpperInvariant();
+		return PositionGoneParts.Any((string p) => c.Contains(p));
+	}
+
 	private static bool IsMarketClosed(string comment)
 	{
 		string c = (comment ?? string.Empty).ToUpperInvariant();
@@ -144,6 +154,16 @@ public partial class OneLegStrategy
 	{
 		if (order == null || string.IsNullOrEmpty(order.ExchangeOrderId))
 		{
+			return;
+		}
+		if (IsPositionGone(reason))
+		{
+			// Retrying could never work (it used to go on forever, and the 10 s account check never removed it
+			// because every attempt counted as a fresh request): the order leaves the list.
+			lstOpenedOrders.Remove(order);
+			closeRetryAfter.Remove(order.ExchangeOrderId);
+			NewOrder = true;
+			Fault("position #" + order.ExchangeOrderId + " [" + order.Symbol + "] removed externally, order removed (broker answer: " + reason + ")");
 			return;
 		}
 		bool first = !closeRetryAfter.ContainsKey(order.ExchangeOrderId);

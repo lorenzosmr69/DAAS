@@ -1122,6 +1122,7 @@ public partial class OneLegStrategy : GInterface3
 		method_0();
 		CheckForHangedOrders();
 		CheckSentOrders();
+		SaveOrdersIfChanged();
 		if (!label.Contains(Class439.smethod_0(-435369509)) && (DateTime.Now - orderLastCheckTime).TotalSeconds > 10.0)
 		{
 			lock (orderSync)
@@ -1177,6 +1178,7 @@ public partial class OneLegStrategy : GInterface3
 
 	public void loadFromRegistry(string Key)
 	{
+		registryKey = Key;
 		try
 		{
 			RegistryKey registryKey = Registry.CurrentUser.CreateSubKey(Key);
@@ -1252,6 +1254,7 @@ public partial class OneLegStrategy : GInterface3
 
 	public void saveToRegistry(string Key)
 	{
+		registryKey = Key;
 		try
 		{
 			RegistryKey registryKey = Registry.CurrentUser.CreateSubKey(Key);
@@ -1403,7 +1406,7 @@ public partial class OneLegStrategy : GInterface3
 							PartialOnReject(@class.fxorder_0, fXOrder2, tInstrument);
 							return true;
 						}
-						if (!@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365367)) && !@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365349)) && !IsMarketClosed(@class.fxorder_0.Comment))
+						if (!@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365367)) && !@class.fxorder_0.Comment.ToLower().Contains(Class439.smethod_0(-435365349)) && !IsMarketClosed(@class.fxorder_0.Comment) && !IsPositionGone(@class.fxorder_0.Comment))
 						{
 							ErrorCounter++;
 						}
@@ -1632,7 +1635,7 @@ public partial class OneLegStrategy : GInterface3
 		}
 	}
 
-	private void method_2(GClass47 gclass47_0)
+	private void method_2Core(GClass47 gclass47_0)
 	{
 		try
 		{
@@ -2024,7 +2027,7 @@ public partial class OneLegStrategy : GInterface3
 		}
 	}
 
-	public void OnFastNewQuote(GClass47 Symbol)
+	private void OnFastNewQuoteCore(GClass47 Symbol)
 	{
 		TickCounterFast++;
 		if ((SlowSession.QuotesSession as GInterface0).Status != 0)
@@ -2119,41 +2122,18 @@ public partial class OneLegStrategy : GInterface3
 
 	private void CheckForOpenCore(TInstrument Instrument, double Bid, double Ask, TInstrument masterInstrument = null, string masterDirection = "", double masterDiff = 0.0)
 	{
-		if ((masterInstrument != null && masterInstrument.Name != Instrument.Name) || (SlowSession.QuotesSession as GInterface0).Status != 0 || !Instrument.Enabled || Instrument.ProcessingOrder || Instrument.CloseAll || (Instrument.MaxSpreadFast >= 0.0 && Instrument.CurrSpreadFast >= Instrument.MaxSpreadFast) || (Instrument.MaxSpreadSlow >= 0.0 && Instrument.CurrSpreadSlow >= Instrument.MaxSpreadSlow) || (Instrument.MinSpreadSlow > 0.0 && Instrument.CurrSpreadSlow < Instrument.MinSpreadSlow))
+		if ((masterInstrument != null && masterInstrument.Name != Instrument.Name) || !Instrument.Enabled)
 		{
 			return;
 		}
-		if (Instrument.MinSpreadSlow < 0.0)
+		string gate = EntryGate(Instrument, out string gateKind);
+		if (gate != null)
 		{
-			double num = Instrument.spreads.Average();
-			if (Instrument.CurrSpreadSlow < num + Instrument.MinSpreadSlow)
+			if (masterInstrument == null)
 			{
-				return;
+				SkipIfSignal(Instrument, gateKind, gate);
 			}
-		}
-		if ((TradePause > 0 && (DateTime.Now - orderLastSentTime).TotalSeconds < (double)(TradePause + 1)) || (MaxDelay > 0 && (DateTime.Now - Instrument.lastTickReceiveTime).TotalMilliseconds > (double)MaxDelay) || (MaxErrors > 0 && ErrorCounter >= MaxErrors) || (Instrument.OffsetCalc && Instrument.OffsetCalcTimeLast == DateTime.MinValue) || (SlowSession.AllowedTradeInterval > 0 && (DateTime.Now - (SlowSession.TradeSession as GInterface0).LastOrderSendTime).TotalSeconds < (double)SlowSession.AllowedTradeInterval))
-		{
 			return;
-		}
-		try
-		{
-			if (MaxAccumulatedLots > 0.0)
-			{
-				for (int i = 0; i < lstInstruments.Count; i++)
-				{
-					if (lstInstruments[i].ProcessingOrder)
-					{
-						return;
-					}
-				}
-				if (((IEnumerable<FXOrder>)lstOpenedOrders).Sum((Func<FXOrder, double>)Class651.class651_0.method_0) + Instrument.Lots > MaxAccumulatedLots)
-				{
-					return;
-				}
-			}
-		}
-		catch
-		{
 		}
 		int num2 = 0;
 		try
@@ -2248,6 +2228,10 @@ public partial class OneLegStrategy : GInterface3
 			}
 			if (Math.Abs(Instrument.DiffLimit) > 0 && rawDiff >= (double)Instrument.DiffLimit)
 			{
+				if (masterInstrument == null)
+				{
+					SkipIfSignal(Instrument, "difflimit", "difference at or above DiffLimit " + Instrument.DiffLimit);
+				}
 				return;
 			}
 			num2++;
@@ -2319,6 +2303,10 @@ public partial class OneLegStrategy : GInterface3
 			}
 			if (!enabled)
 			{
+				if (masterInstrument == null)
+				{
+					SkipIfSignal(Instrument, "disabled", "trading is switched off for this strategy (strategies list)");
+				}
 				return;
 			}
 			num2++;
@@ -2711,25 +2699,12 @@ public partial class OneLegStrategy : GInterface3
 
 	private void method_6(string string_9)
 	{
-		RegistryKey currentUser = Registry.CurrentUser;
-		try
+		FXOrder[] orders;
+		lock (orderSync)
 		{
-			currentUser.DeleteSubKeyTree(string_9 + Class439.smethod_0(-435316788), throwOnMissingSubKey: false);
+			orders = lstOpenedOrders.Where((FXOrder o) => o != null).ToArray();
 		}
-		catch (Exception)
-		{
-			return;
-		}
-		for (int i = 0; i < lstOpenedOrders.Count; i++)
-		{
-			try
-			{
-				lstOpenedOrders[i].WriteToRegistry(string_9 + Class439.smethod_0(-435316770) + i);
-			}
-			catch
-			{
-			}
-		}
+		WriteOrders(string_9, orders);
 	}
 
 	public void SaveClosedOrders(bool auto = false)
