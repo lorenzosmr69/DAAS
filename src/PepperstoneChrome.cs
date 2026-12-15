@@ -33,6 +33,15 @@ public sealed class PepperstoneSession
 	public string UserAgent = string.Empty;
 
 	public List<PepperstoneCookie> Cookies = new List<PepperstoneCookie>();
+
+	// The platform page's own websocket (captured while the tab reloads): its address and the text frames the page sends
+	// right after opening it. Empty when nothing was captured (DXtradeConnector then uses its standard address).
+	public string WsUrl = string.Empty;
+
+	public List<string> WsSent = new List<string>();
+
+	// What the page's socket received in the capture window (count and message types), for the log.
+	public string WsSeen = string.Empty;
 }
 
 public sealed class PepperstoneCookie
@@ -188,12 +197,31 @@ public sealed class PepperstoneLogin
 						continue;
 					}
 					string origin = st.Value<string>("origin");
+					CapturedWs cap = CaptureWebSocket(c, origin);
+					if (cap.Reloaded)
+					{
+						// The csrf token is read again from the reloaded page.
+						JObject r2 = c.Call("Runtime.evaluate", new JObject
+						{
+							["expression"] = StateScript,
+							["awaitPromise"] = true,
+							["returnByValue"] = true
+						}, 15000);
+						JObject st2 = JObject.Parse(r2["result"]?.Value<string>("value") ?? "{}");
+						if (st2.Value<bool?>("ok") == true)
+						{
+							st = st2;
+						}
+					}
 					JObject ck = c.Call("Network.getCookies", new JObject { ["urls"] = new JArray(origin + "/") }, 10000);
 					PepperstoneSession s = new PepperstoneSession
 					{
 						BaseUrl = origin,
 						Csrf = st.Value<string>("csrf"),
-						UserAgent = st.Value<string>("ua")
+						UserAgent = st.Value<string>("ua"),
+						WsUrl = cap.Url,
+						WsSent = cap.Sent,
+						WsSeen = cap.Seen
 					};
 					foreach (JToken k in (ck["cookies"] as JArray) ?? new JArray())
 					{
@@ -221,6 +249,119 @@ public sealed class PepperstoneLogin
 			}
 		}
 		return null;
+	}
+
+	private sealed class CapturedWs
+	{
+		public bool Reloaded;
+
+		public string Url = string.Empty;
+
+		public List<string> Sent = new List<string>();
+
+		public string Seen = string.Empty;
+	}
+
+	// Reloads the platform tab with DevTools network events on and records the websocket the page opens to its own
+	// host, the text frames it sends in the first seconds and what it receives (watching only, nothing is changed).
+	private CapturedWs CaptureWebSocket(Cdp c, string origin)
+	{
+		CapturedWs cap = new CapturedWs();
+		string host = new Uri(origin).Host;
+		object gate = new object();
+		string wsId = null;
+		DateTime openedUtc = DateTime.MinValue;
+		int received = 0;
+		Dictionary<string, int> types = new Dictionary<string, int>(StringComparer.Ordinal);
+		c.OnEvent = delegate(JObject e)
+		{
+			string m = e.Value<string>("method");
+			JObject p = e["params"] as JObject;
+			if (p == null)
+			{
+				return;
+			}
+			lock (gate)
+			{
+				if (m == "Network.webSocketCreated")
+				{
+					string u = p.Value<string>("url") ?? string.Empty;
+					if (wsId == null && Uri.TryCreate(u, UriKind.Absolute, out Uri uu) && uu.Host.Equals(host, StringComparison.OrdinalIgnoreCase))
+					{
+						wsId = p.Value<string>("requestId");
+						cap.Url = u;
+						openedUtc = DateTime.UtcNow;
+					}
+				}
+				else if (wsId != null && p.Value<string>("requestId") == wsId)
+				{
+					JToken resp = p["response"];
+					string data = resp?.Value<string>("payloadData") ?? string.Empty;
+					bool text = resp?.Value<int?>("opcode") == 1;
+					if (m == "Network.webSocketFrameSent" && text && cap.Sent.Count < 20 && (DateTime.UtcNow - openedUtc).TotalSeconds < 8.0)
+					{
+						cap.Sent.Add(data);
+					}
+					else if (m == "Network.webSocketFrameReceived")
+					{
+						received++;
+						foreach (System.Text.RegularExpressions.Match t in System.Text.RegularExpressions.Regex.Matches(data, "\"type\"\\s*:\\s*\"([A-Za-z_]+)\""))
+						{
+							types.TryGetValue(t.Groups[1].Value, out int n);
+							types[t.Groups[1].Value] = n + 1;
+						}
+					}
+				}
+			}
+		};
+		try
+		{
+			c.Call("Network.enable", null, 5000);
+			c.Call("Page.reload", new JObject { ["ignoreCache"] = false }, 10000);
+			cap.Reloaded = true;
+			Stopwatch sw = Stopwatch.StartNew();
+			while (sw.ElapsedMilliseconds < 20000)
+			{
+				Thread.Sleep(250);
+				lock (gate)
+				{
+					if (wsId != null && (DateTime.UtcNow - openedUtc).TotalSeconds >= 8.0)
+					{
+						break;
+					}
+				}
+			}
+			lock (gate)
+			{
+				cap.Seen = wsId == null ? "the page opened no websocket to " + host + " within 20 s" : (received + " frames received in 8 s" + (types.Count > 0 ? ": " + string.Join(", ", types.Select(kv => kv.Key + " x" + kv.Value)) : string.Empty));
+			}
+			// Let the reloaded page finish.
+			while (sw.ElapsedMilliseconds < 25000)
+			{
+				JObject r = c.Call("Runtime.evaluate", new JObject { ["expression"] = "document.readyState", ["returnByValue"] = true }, 3000);
+				if (r["result"]?.Value<string>("value") == "complete")
+				{
+					break;
+				}
+				Thread.Sleep(250);
+			}
+		}
+		catch (Exception ex)
+		{
+			cap.Seen = "websocket capture failed: " + ex.GetBaseException().Message;
+		}
+		finally
+		{
+			c.OnEvent = null;
+			try
+			{
+				c.Call("Network.disable", null, 3000);
+			}
+			catch
+			{
+			}
+		}
+		return cap;
 	}
 
 	// Run in the platform page: logged in = it has the csrf meta and /api/auth/status answers 200 (read-only call).
@@ -442,6 +583,9 @@ try {
 
 		private volatile string dead;
 
+		// DevTools events (messages without an id); called on the reader thread.
+		public volatile Action<JObject> OnEvent;
+
 		public void Open(string url)
 		{
 			if (string.IsNullOrEmpty(url))
@@ -487,6 +631,16 @@ try {
 						if (j["id"] != null && calls.TryRemove(j.Value<int>("id"), out TaskCompletionSource<JObject> tcs))
 						{
 							tcs.TrySetResult(j);
+						}
+						else if (j["method"] != null)
+						{
+							try
+							{
+								OnEvent?.Invoke(j);
+							}
+							catch
+							{
+							}
 						}
 					}
 					catch (JsonException)

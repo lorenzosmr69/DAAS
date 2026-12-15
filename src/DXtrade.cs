@@ -226,6 +226,12 @@ public partial class DXtradeConnector : GInterface0
 	// Set by PepperstoneConnector: the session (cookies, csrf) comes from a browser login instead of /api/auth/login.
 	internal PepperstoneLogin Sso;
 
+	// Pepperstone: the websocket address the platform page itself used, and the text frames it sent right after opening
+	// it (replayed in the same order on every socket DAAS opens). Empty = the standard /client/connector address.
+	private string wsUrlOverride = string.Empty;
+
+	private List<string> wsHello = new List<string>();
+
 	private static readonly Regex CsrfA = new Regex("name=\"csrf\"\\s+content=\"([^\"]+)\"", RegexOptions.Compiled);
 
 	private static readonly Regex CsrfB = new Regex("content=\"([^\"]+)\"\\s+name=\"csrf\"", RegexOptions.Compiled);
@@ -675,6 +681,13 @@ public partial class DXtradeConnector : GInterface0
 				userAgent = ps.UserAgent;
 			}
 			csrf = ps.Csrf;
+			wsUrlOverride = ps.WsUrl ?? string.Empty;
+			wsHello = ps.WsSent ?? new List<string>();
+			WriteToLog("Pepperstone page websocket: " + (wsUrlOverride.Length > 0 ? LogUrl(wsUrlOverride) : "not seen") + "; " + ps.WsSeen);
+			for (int i = 0; i < wsHello.Count; i++)
+			{
+				WriteToLog("Pepperstone page sent #" + (i + 1) + ": " + Trim(wsHello[i]));
+			}
 			HttpClient c = NewHttp(jar);
 			DxReply r = Api(c, HttpMethod.Get, "/api/auth/status", null);
 			if (r.Code == 200)
@@ -711,8 +724,33 @@ public partial class DXtradeConnector : GInterface0
 		}
 	}
 
+	// An address for the log: path and parameter names with their values, except long values (ids, tokens) shortened.
+	private static string LogUrl(string url)
+	{
+		int q = url.IndexOf('?');
+		if (q < 0)
+		{
+			return url;
+		}
+		IEnumerable<string> parts = url.Substring(q + 1).Split('&').Select(delegate(string kv)
+		{
+			int e = kv.IndexOf('=');
+			if (e < 0)
+			{
+				return kv;
+			}
+			string v = kv.Substring(e + 1);
+			return kv.Substring(0, e) + "=" + (v.Length > 24 ? (v.Substring(0, 4) + "...(" + v.Length + ")") : v);
+		});
+		return url.Substring(0, q) + "?" + string.Join("&", parts);
+	}
+
 	private string WsUrl()
 	{
+		if (wsUrlOverride.Length > 0)
+		{
+			return wsUrlOverride;
+		}
 		string b = BaseUrl;
 		return (b.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://") + b.Substring(b.IndexOf("://", StringComparison.Ordinal) + 3) + "/client/connector?" + AtmosphereQuery;
 	}
@@ -725,6 +763,10 @@ public partial class DXtradeConnector : GInterface0
 			["Cookie"] = cookies.GetCookieHeader(new Uri(BaseUrl))
 		};
 		RawWebSocket s = RawWebSocket.Connect(WsUrl(), headers, 15000, userAgent);
+		foreach (string hello in wsHello)
+		{
+			s.Send(Encoding.UTF8.GetBytes(hello), RawWebSocket.OpText);
+		}
 		lock (wsLock)
 		{
 			try
