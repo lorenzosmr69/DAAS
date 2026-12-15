@@ -85,6 +85,7 @@ that version instead: it is stamped into `AssemblyInfo.cs` for the build only.
 | `src/MainForm.Account.cs` | Broker account, positions and trade history for Telegram and the CLI |
 | `src/TradeLocker.cs`, `src/GForm43.TradeLocker.cs` | TradeLocker connector and its session window tab |
 | `src/DXtrade*.cs`, `src/GForm43.DXtrade.cs` | DXtrade connector and its session window tab |
+| `src/Pepperstone*.cs`, `src/GForm43.Pepperstone.cs` | Pepperstone platform connector (DXtrade with Pepperstone's login through Chrome) and its tab |
 | `src/BinanceFix*.cs`, `src/GForm43.BinanceFix.cs`, `src/Ed25519.cs` | Binance FIX price feed, its session window tab, the logon signature |
 | `src/MainForm.Cli.cs`, `src/LocalControl.cs` | Local control pipe for the command line |
 | `src/InstanceSeparation.cs` | Instance name for side-by-side copies (`instance.txt` / `DAAS_INSTANCE`) |
@@ -352,6 +353,22 @@ the strategy windows refuse it as a trading session (like the BJF feed) and orde
   server with an unregistered key; not yet with a registered key. Test:
   `dotnet build tests\binance-fix -o %TEMP%\bnfixtest` then `%TEMP%\bnfixtest\binance-fix-tests.exe` after
   `.\build.ps1` (in-process mock server, no Binance contact; expects `ALL PASSED`, takes about a minute).
+
+## Pepperstone platform
+
+Session type **PEPPERSTONE** (`src/Pepperstone.cs`, `src/PepperstoneChrome.cs`, tab in `src/GForm43.Pepperstone.cs`).
+The Pepperstone platform (WebTrader, e.g. `https://uk-demo.oms.pepperstone.com`) is a white-label **DXtrade 5**, so after
+the login the connector is `DXtradeConnector` unchanged (prices, orders, closes, unknown outcomes: see *DXtrade*).
+
+- Login: Pepperstone accounts have no DXtrade username / password; the platform is opened from the client area
+  (`secure.pepperstone.com`, Auth0 login on `auth.pepperstone.com`, then *Launch* on the account card). As on the XTB
+  branch, DAAS opens a real Chrome with its own profile (`pepperstone-chrome\<profile>`) and a DevTools port on 127.0.0.1;
+  **the person logs in and presses Launch**, DAAS types nothing. When a `*.oms.pepperstone.com` tab is logged in
+  (`/api/auth/status` = 200) DAAS reads the page's csrf token, the browser's user agent and the platform cookies, and
+  minimizes Chrome. Leave that Chrome open: on a refused session DAAS reloads the platform tab and takes the session
+  again; only when that fails does the window come back for a new login (DAAS waits 10 min).
+- If Pepperstone's AWS WAF refuses requests from outside the browser, the connect fails with a message saying so.
+- Not tested on a live connection yet (written from the demo platform's page): *Test login* on a **demo** account first.
 
 ## Command line
 

@@ -230,7 +230,8 @@ public sealed partial class GForm43
 		}
 		fxsession_0.quoteConnectionType = SessionType.DXTRADE;
 		fxsession_0.tradeConnectionType = SessionType.DXTRADE;
-		if (!(fxsession_0.QuotesSession is DXtradeConnector))
+		// Exact type: a Pepperstone session is a DXtradeConnector too, and is replaced when the type is changed to DXTRADE.
+		if (fxsession_0.QuotesSession == null || fxsession_0.QuotesSession.GetType() != typeof(DXtradeConnector))
 		{
 			fxsession_0.QuotesSession = new DXtradeConnector();
 		}
@@ -243,7 +244,7 @@ public sealed partial class GForm43
 	// From method_3 (editing an existing session).
 	private void DX_Load()
 	{
-		if (!(fxsession_0.QuotesSession is DXtradeConnector c))
+		if (!(fxsession_0.QuotesSession is DXtradeConnector c) || c is PepperstoneConnector)
 		{
 			return;
 		}

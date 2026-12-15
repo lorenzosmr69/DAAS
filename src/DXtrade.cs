@@ -34,7 +34,8 @@ using Newtonsoft.Json.Linq;
 // Not supported (yet): partial close, broker-side SL/TP, balance/equity, lot rules (DXtrade does not send them:
 // quantities are rounded to 0.01 lots). Only market orders go out (LIMIT orders are guarded by their price).
 // Every callback into DAAS is wrapped: an exception on a connector thread must never take the process down.
-public sealed partial class DXtradeConnector : GInterface0
+// Not sealed: PepperstoneConnector (Pepperstone platform = white-label DXtrade) only changes how the session is obtained.
+public partial class DXtradeConnector : GInterface0
 {
 	private sealed class DxInstrument
 	{
@@ -218,6 +219,12 @@ public sealed partial class DXtradeConnector : GInterface0
 	private const string AtmosphereQuery = "X-Atmosphere-tracking-id=0&X-Atmosphere-Framework=2.3.2-javascript&X-Atmosphere-Transport=websocket&X-Atmosphere-TrackMessageSize=true&Content-Type=text/x-gwt-rpc;%20charset=UTF-8&X-atmo-protocol=true&sessionState=dx-new&guest-mode=false";
 
 	private const string BrowserUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+
+	// User agent sent with every request; a session taken over from a browser (Pepperstone) uses that browser's own.
+	private string userAgent = BrowserUa;
+
+	// Set by PepperstoneConnector: the session (cookies, csrf) comes from a browser login instead of /api/auth/login.
+	internal PepperstoneLogin Sso;
 
 	private static readonly Regex CsrfA = new Regex("name=\"csrf\"\\s+content=\"([^\"]+)\"", RegexOptions.Compiled);
 
@@ -470,7 +477,7 @@ public sealed partial class DXtradeConnector : GInterface0
 		{
 			Timeout = TimeSpan.FromSeconds(20.0)
 		};
-		c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", BrowserUa);
+		c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent);
 		c.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
 		return c;
 	}
@@ -581,6 +588,11 @@ public sealed partial class DXtradeConnector : GInterface0
 	// Logs in with a fresh cookie jar and reads the csrf token of the web page. Throws DxHttpException; 401 = refused.
 	private void Login()
 	{
+		if (Sso != null)
+		{
+			LoginSso();
+			return;
+		}
 		if (BaseUrl.Length == 0)
 		{
 			throw new DxHttpException(400, "the platform address is missing or not valid (e.g. https://dx.broker.com)")
@@ -637,6 +649,68 @@ public sealed partial class DXtradeConnector : GInterface0
 		old?.Dispose();
 	}
 
+	// Pepperstone: the platform session is opened by the person in a Chrome window (Pepperstone's own login, Auth0,
+	// then 'Launch' on the account); its cookies, csrf token and user agent are then used here exactly like a
+	// /api/auth/login session. Checked with /api/auth/status; a stale session is taken again from Chrome once.
+	private void LoginSso()
+	{
+		for (int attempt = 0; ; attempt++)
+		{
+			PepperstoneSession ps = Sso.GetSession(attempt > 0, WriteToLog);
+			CookieContainer jar = new CookieContainer();
+			foreach (PepperstoneCookie k in ps.Cookies)
+			{
+				try
+				{
+					jar.Add(new Cookie(k.Name, k.Value, string.IsNullOrEmpty(k.Path) ? "/" : k.Path, k.Domain));
+				}
+				catch (Exception ex)
+				{
+					WriteToLog("cookie " + k.Name + " skipped: " + ex.Message);
+				}
+			}
+			PlatformUrl = ps.BaseUrl;
+			if (!string.IsNullOrEmpty(ps.UserAgent))
+			{
+				userAgent = ps.UserAgent;
+			}
+			csrf = ps.Csrf;
+			HttpClient c = NewHttp(jar);
+			DxReply r = Api(c, HttpMethod.Get, "/api/auth/status", null);
+			if (r.Code == 200)
+			{
+				string user = string.Empty;
+				try
+				{
+					user = S(JObject.Parse(r.Text)["userName"]);
+				}
+				catch (JsonException)
+				{
+				}
+				if (user.Length > 0)
+				{
+					Username = user;
+				}
+				HttpClient old = http;
+				cookies = jar;
+				http = c;
+				old?.Dispose();
+				return;
+			}
+			c.Dispose();
+			string low = (r.Text ?? string.Empty).ToLowerInvariant();
+			if (r.Code == 202 || r.Code == 405 || low.Contains("awswaf") || low.Contains("captcha"))
+			{
+				throw new DxHttpException(403, "Pepperstone's firewall (AWS WAF) answered " + r.Code + " to DAAS while the browser session is valid: requests from outside the browser are refused");
+			}
+			if (attempt >= 1)
+			{
+				throw new DxHttpException(r.Code == 401 || r.Code == 403 ? 401 : r.Code, "the Pepperstone platform session was refused outside the browser (HTTP " + r.Code + "): " + ErrorText(r));
+			}
+			WriteToLog("Platform session refused (HTTP " + r.Code + "): taking it again from Chrome");
+		}
+	}
+
 	private string WsUrl()
 	{
 		string b = BaseUrl;
@@ -650,7 +724,7 @@ public sealed partial class DXtradeConnector : GInterface0
 			["Origin"] = BaseUrl,
 			["Cookie"] = cookies.GetCookieHeader(new Uri(BaseUrl))
 		};
-		RawWebSocket s = RawWebSocket.Connect(WsUrl(), headers, 15000, BrowserUa);
+		RawWebSocket s = RawWebSocket.Connect(WsUrl(), headers, 15000, userAgent);
 		lock (wsLock)
 		{
 			try
@@ -1373,8 +1447,14 @@ public sealed partial class DXtradeConnector : GInterface0
 			PlatformUrl = PlatformUrl,
 			Domain = Domain,
 			Username = Username,
-			Password = Password
+			Password = Password,
+			Sso = Sso
 		};
+		if (Sso != null)
+		{
+			// Pepperstone: the probe's login steps (Chrome, waiting for Launch) are shown by the caller.
+			t.log = log;
+		}
 		int gen = Interlocked.Increment(ref t.generation);
 		try
 		{
@@ -1408,6 +1488,10 @@ public sealed partial class DXtradeConnector : GInterface0
 			Interlocked.Increment(ref t.generation);
 			t.CloseWs();
 			t.http?.Dispose();
+			if (Sso != null && t.PlatformUrl.Length > 0)
+			{
+				PlatformUrl = t.PlatformUrl;
+			}
 		}
 	}
 
@@ -1442,7 +1526,7 @@ public sealed partial class DXtradeConnector : GInterface0
 		SetStatus(ConnectionStatus.CONNECTING);
 		try
 		{
-			WriteToLog("Connecting to " + BaseUrl + " (user " + Username + ", domain " + (string.IsNullOrWhiteSpace(Domain) ? "default" : Domain.Trim()) + ")");
+			WriteToLog(Sso != null ? ("Connecting to the Pepperstone platform (" + Sso.Describe() + ")") : ("Connecting to " + BaseUrl + " (user " + Username + ", domain " + (string.IsNullOrWhiteSpace(Domain) ? "default" : Domain.Trim()) + ")"));
 			CloseWs();
 			Login();
 			authFailed = false;
@@ -2680,6 +2764,7 @@ public sealed partial class DXtradeConnector : GInterface0
 				key.SetValue("DXPassword", secret);
 			}
 			key.SetValue("DXFastQuotes", FastQuotes ? 1 : 0);
+			Sso?.Save(key);
 			key.SetValue("SymbolsFilePath", SymbolsFilePath ?? string.Empty);
 			try
 			{
@@ -2726,6 +2811,7 @@ public sealed partial class DXtradeConnector : GInterface0
 				WriteToLog("load: the saved password could not be decrypted (saved by another Windows user?); enter it again");
 			}
 			FastQuotes = key.GetValue("DXFastQuotes", 1).ToString() != "0";
+			Sso?.Load(key);
 			SymbolsFilePath = key.GetValue("SymbolsFilePath", string.Empty).ToString();
 			RegistryKey inst = currentUser.OpenSubKey(AppKey + "\\Instruments");
 			if (inst != null)
