@@ -347,7 +347,7 @@ public static class GClass13
 					}
 				}
 			}
-			if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
+			if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE || fxsession_0.quoteConnectionType == SessionType.XTB)
 			{
 				FXOrder tlOrder = @class.fxorder_0;
 				bool tlConn = BrokerConnectorLoaded(fxsession_0);
@@ -396,7 +396,7 @@ public static class GClass13
 					}
 				}
 			}
-			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
+			if (fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE || fxsession_0.quoteConnectionType == SessionType.XTB)
 			{
 				double_0 = 100000.0;
 				if (@class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || @class.fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900)))
@@ -412,7 +412,7 @@ public static class GClass13
 			{
 				double_0 = 100000.0;
 			}
-			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5 && fxsession_0.quoteConnectionType != SessionType.TRADELOCKER && fxsession_0.quoteConnectionType != SessionType.DXTRADE)
+			if (@class.fxorder_0.Symbol.Length < 6 && fxsession_0.quoteConnectionType != 0 && fxsession_0.quoteConnectionType != SessionType.MT4 && fxsession_0.quoteConnectionType != SessionType.MT5 && fxsession_0.quoteConnectionType != SessionType.TRADELOCKER && fxsession_0.quoteConnectionType != SessionType.DXTRADE && fxsession_0.quoteConnectionType != SessionType.XTB)
 			{
 				@class.fxorder_0.Profit = 0.0;
 				return false;
@@ -559,7 +559,7 @@ public static class GClass13
 				return;
 			}
 		}
-		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
+		if (fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE || fxsession_0.quoteConnectionType == SessionType.XTB)
 		{
 			// Round-turn commission on the notional from the instrument's contract size (the estimate below
 			// assumes 100000 units per lot, 1000x too much for gold, and cannot handle index names).
@@ -576,11 +576,11 @@ public static class GClass13
 			}
 		}
 		double num = 1.0;
-		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE)
+		if (fxsession_0.quoteConnectionType == SessionType.MT4 || fxsession_0.quoteConnectionType == SessionType.MT5 || fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE || fxsession_0.quoteConnectionType == SessionType.XTB)
 		{
 			num = 100000.0;
 		}
-		if ((fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE) && (fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900))))
+		if ((fxsession_0.quoteConnectionType == SessionType.TRADELOCKER || fxsession_0.quoteConnectionType == SessionType.DXTRADE || fxsession_0.quoteConnectionType == SessionType.XTB) && (fxorder_0.Symbol.Contains(Class439.smethod_0(-435319890)) || fxorder_0.Symbol.Contains(Class439.smethod_0(-435319900))))
 		{
 			// Same gold rule as the profit estimate in smethod_5 (contract size not loaded).
 			num = 100.0;
@@ -667,7 +667,7 @@ public static class GClass13
 	// The TradeLocker or DXtrade connector of the session is loaded (both expose the same instrument data).
 	private static bool BrokerConnectorLoaded(FXSession fxsession_0)
 	{
-		return fxsession_0.QuotesSession is TradeLockerConnector || fxsession_0.QuotesSession is DXtradeConnector;
+		return fxsession_0.QuotesSession is TradeLockerConnector || fxsession_0.QuotesSession is DXtradeConnector || fxsession_0.QuotesSession is XtbConnector;
 	}
 
 	// Units per 1.0 lot of the symbol, 0 if unknown.
@@ -680,6 +680,10 @@ public static class GClass13
 		if (fxsession_0.QuotesSession is DXtradeConnector dx)
 		{
 			return dx.ContractSize(symbol);
+		}
+		if (fxsession_0.QuotesSession is XtbConnector xt)
+		{
+			return xt.ContractSize(symbol);
 		}
 		return 0.0;
 	}
@@ -694,6 +698,10 @@ public static class GClass13
 		if (fxsession_0.QuotesSession is DXtradeConnector dx)
 		{
 			return dx.HasBrokerProfit(order);
+		}
+		if (fxsession_0.QuotesSession is XtbConnector xt)
+		{
+			return xt.HasBrokerProfit(order);
 		}
 		return false;
 	}

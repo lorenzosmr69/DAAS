@@ -1808,6 +1808,12 @@ public sealed partial class MainForm : Form
 				fXSession.tradeConnectionType = SessionType.DXTRADE;
 				fXSession.TradeSession = fXSession.QuotesSession;
 			}
+			if (fXSession.quoteConnectionType == SessionType.XTB)
+			{
+				fXSession.QuotesSession = new XtbConnector();
+				fXSession.tradeConnectionType = SessionType.XTB;
+				fXSession.TradeSession = fXSession.QuotesSession;
+			}
 			if (fXSession.quoteConnectionType == SessionType.BINANCE_FIX)
 			{
 				fXSession.QuotesSession = new BinanceFixConnector();
@@ -1815,7 +1821,7 @@ public sealed partial class MainForm : Form
 				fXSession.TradeSession = fXSession.QuotesSession;
 			}
 			(fXSession.QuotesSession as GInterface0).LoadFromRegistry(string_3 + Class439.smethod_0(-435357221) + fXSession.SessionName + Class439.smethod_0(-435357272));
-			if (fXSession.quoteConnectionType != SessionType.MT4 && fXSession.quoteConnectionType != SessionType.MT5 && fXSession.quoteConnectionType != SessionType.BJF_FEED && fXSession.quoteConnectionType != SessionType.RITHMIC && fXSession.quoteConnectionType != SessionType.TRADELOCKER && fXSession.quoteConnectionType != SessionType.DXTRADE && fXSession.quoteConnectionType != SessionType.BINANCE_FIX)
+			if (fXSession.quoteConnectionType != SessionType.MT4 && fXSession.quoteConnectionType != SessionType.MT5 && fXSession.quoteConnectionType != SessionType.BJF_FEED && fXSession.quoteConnectionType != SessionType.RITHMIC && fXSession.quoteConnectionType != SessionType.TRADELOCKER && fXSession.quoteConnectionType != SessionType.DXTRADE && fXSession.quoteConnectionType != SessionType.BINANCE_FIX && fXSession.quoteConnectionType != SessionType.XTB)
 			{
 				RegistryKey registryKey3 = currentUser.CreateSubKey(string_3 + Class439.smethod_0(-435357221) + fXSession.SessionName + Class439.smethod_0(-435357293));
 				fXSession.tradeConnectionType = (SessionType)Enum.Parse(typeof(SessionType), registryKey3.GetValue(Class439.smethod_0(-435357299), Class439.smethod_0(-435357577)).ToString());

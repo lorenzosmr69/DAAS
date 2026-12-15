@@ -1048,7 +1048,7 @@ public partial class OneLegStrategy
 			probe.Profit = 0.0;
 			probe.Comission = 0.0;
 			SessionType t = SlowSession.quoteConnectionType;
-			if (t == SessionType.MT5 || t == SessionType.TRADELOCKER || t == SessionType.DXTRADE)
+			if (t == SessionType.MT5 || t == SessionType.TRADELOCKER || t == SessionType.DXTRADE || t == SessionType.XTB)
 			{
 				probe.ExchangeOrderId = string.Empty;
 			}

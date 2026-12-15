@@ -594,6 +594,7 @@ public sealed partial class GForm43 : Form
 		TL_Init();
 		DX_Init();
 		BN_Init();
+		XT_Init();
 		// Symbols tab: tick / digits on several rows at once (columns Active and Digits).
 		GridMultiEdit.Attach(dataGridView_0, (int col) => col == 0 || col == 3);
 	}
@@ -717,7 +718,8 @@ public sealed partial class GForm43 : Form
 		bool tlSelected = TL_TypeChanged();
 		bool dxSelected = DX_TypeChanged();
 		bool bnSelected = BN_TypeChanged();
-		if (tlSelected || dxSelected || bnSelected)
+		bool xtSelected = XT_TypeChanged();
+		if (tlSelected || dxSelected || bnSelected || xtSelected)
 		{
 			return;
 		}
@@ -885,6 +887,7 @@ public sealed partial class GForm43 : Form
 		TL_ComboTradeChanged();
 		DX_ComboTradeChanged();
 		BN_ComboTradeChanged();
+		XT_ComboTradeChanged();
 		if (comboBox_1.SelectedItem == Class439.smethod_0(-435357577))
 		{
 			tabPage_1.Parent = tabControl_0;
@@ -1241,6 +1244,7 @@ public sealed partial class GForm43 : Form
 		TL_Apply();
 		DX_Apply();
 		BN_Apply();
+		XT_Apply();
 	}
 
 	public void method_3()
@@ -1472,6 +1476,7 @@ public sealed partial class GForm43 : Form
 		TL_Load();
 		DX_Load();
 		BN_Load();
+		XT_Load();
 	}
 
 	private bool method_4()
@@ -1554,7 +1559,7 @@ public sealed partial class GForm43 : Form
 			MessageBox.Show(gclass57_0.method_3(Class439.smethod_0(-435298692)));
 			return;
 		}
-		if (!TL_Validate() || !DX_Validate() || !BN_Validate())
+		if (!TL_Validate() || !DX_Validate() || !BN_Validate() || !XT_Validate())
 		{
 			return;
 		}

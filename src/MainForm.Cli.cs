@@ -328,7 +328,7 @@ public sealed partial class MainForm
 			GInterface0 account = f.tradeSession ?? f.quoteSession;
 			// DXtrade does not report balance / equity yet and a Binance FIX session is a price feed (GetBalance is a
 			// constant 0): null, not a misleading 0.
-			bool noAccount = account is DXtradeConnector || account is BinanceFixConnector;
+			bool noAccount = account is DXtradeConnector || account is BinanceFixConnector || account is XtbConnector;
 			o["balance"] = noAccount ? JValue.CreateNull() : Cli_Number(() => account.GetBalance());
 			o["equity"] = noAccount ? JValue.CreateNull() : Cli_Number(() => account.GetEquity());
 			o["currency"] = f.AccountCurrency;
