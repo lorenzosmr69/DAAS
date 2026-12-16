@@ -1,0 +1,36 @@
+# Test builds of feature branches: every push to a feature/* branch builds DAAS.exe with build.ps1 on a
+# Windows machine and attaches it to the run (Actions -> the run -> Artifacts -> DAAS-<branch>), kept 14 days.
+# Nothing is published: releases to running DAAS instances still come only from main (release.yml).
+name: Branch build
+
+on:
+  push:
+    branches: ['feature/**']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Name
+        id: name
+        shell: pwsh
+        run: |
+          $b = '${{ github.ref_name }}' -replace '[^A-Za-z0-9._-]', '-'
+          "artifact=DAAS-$b-$('${{ github.sha }}'.Substring(0,7))" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: out/
+          retention-days: 14
