@@ -368,7 +368,9 @@ the login the connector is `DXtradeConnector` unchanged (prices, orders, closes,
   minimizes Chrome. Leave that Chrome open: on a refused session DAAS reloads the platform tab and takes the session
   again; only when that fails does the window come back for a new login (DAAS waits 10 min).
 - If Pepperstone's AWS WAF refuses requests from outside the browser, the connect fails with a message saying so.
-- Not tested on a live connection yet (written from the demo platform's page): *Test login* on a **demo** account first.
+- Websocket: the platform closes `/client/connector` at once (code 1000) without `X-CSRF-Token` in the address. DAAS
+  uses the address the page itself opens (captured while the platform tab reloads) and adds the token otherwise.
+- Tested on the demo platform (Dec 2026): Test login OK (account, 3839 instruments). Orders not tested yet.
 
 ## Command line
 

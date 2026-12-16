@@ -752,7 +752,14 @@ public partial class DXtradeConnector : GInterface0
 			return wsUrlOverride;
 		}
 		string b = BaseUrl;
-		return (b.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://") + b.Substring(b.IndexOf("://", StringComparison.Ordinal) + 3) + "/client/connector?" + AtmosphereQuery;
+		string url = (b.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://") + b.Substring(b.IndexOf("://", StringComparison.Ordinal) + 3) + "/client/connector?" + AtmosphereQuery;
+		// Pepperstone's platform closes the socket at once (code 1000) unless the csrf token is in the address, as its
+		// page sends it: used when the page's own address was not captured.
+		if (Sso != null && !string.IsNullOrEmpty(csrf))
+		{
+			url += "&X-CSRF-Token=" + Uri.EscapeDataString(csrf);
+		}
+		return url;
 	}
 
 	private void OpenWs()
