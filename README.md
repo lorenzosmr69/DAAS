@@ -370,7 +370,8 @@ the login the connector is `DXtradeConnector` unchanged (prices, orders, closes,
 - If Pepperstone's AWS WAF refuses requests from outside the browser, the connect fails with a message saying so.
 - Websocket: the platform closes `/client/connector` at once (code 1000) without `X-CSRF-Token` in the address. DAAS
   uses the address the page itself opens (captured while the platform tab reloads) and adds the token otherwise.
-- Tested on the demo platform (Dec 2026): Test login OK (account, 3839 instruments). Orders not tested yet.
+- Tested on the demo platform (Dec 2026): Test login (account, 3839 instruments), quotes, market open (NAS100 0.10 buy,
+  same ticket as WebTrader's position id, 55 ms) and close. Symbol names are Pepperstone's (GER40, not GER30).
 
 ## Command line
 
